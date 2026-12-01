@@ -271,6 +271,10 @@ class GeminiRecommender(BaseRecommender):
 
             if any(k in q for k in ["清淡", "輕食", "健康", "水煮", "舒肥", "低卡", "清爽"]) and is_clean > 0.5:
                 query_boost += 0.25
+            if any(k in q for k in ["低碳", "減醣", "低醣", "少飯"]) and meal.get("carbohydrates_g", 60) <= 40:
+                query_boost += 0.30
+            if any(k in q for k in ["低油", "低脂", "不油", "少油"]) and meal.get("fat_g", 20) <= 12:
+                query_boost += 0.30
             if any(k in q for k in ["便當", "滷", "傳統", "台式", "飯"]) and ("便當" in cat or "便當" in dish or "飯" in dish):
                 query_boost += 0.20
             if any(k in q for k in ["高蛋白", "增肌", "重訓", "運動", "雞胸"]) and meal.get("protein_g", 0) >= 30:
@@ -548,10 +552,15 @@ class GeminiRecommender(BaseRecommender):
                 },
                 "dynamic_budget": budget,
                 "clinical_gate_summary": {
+                    "lbs_source": spatial.get("lbs_source", "local_catalog"),
                     "nearby_found": spatial.get("total_nearby_found"),
                     "rejected_count": spatial.get("clinical_rejected_count"),
                     "safe_count": spatial.get("safe_candidates_count"),
-                    "rejected_examples": spatial.get("rejection_sample", [])
+                    "rejected_examples": spatial.get("rejection_sample", []),
+                    "other_real_nearby_stores": [
+                        f"{p['name']} ({p['distance_km']} km)"
+                        for p in spatial.get("live_nearby_places", [])[:6]
+                    ]
                 },
                 "top_3_recommendations": [
                     {

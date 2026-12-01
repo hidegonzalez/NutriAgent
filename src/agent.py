@@ -71,7 +71,8 @@ class NutriAgent:
         meal_type: str = "lunch",
         radius_km: float = 1.2,
         custom_allergens: Optional[List[str]] = None,
-        user_query: str = ""
+        user_query: str = "",
+        enable_live_search: bool = False
     ) -> Dict[str, Any]:
         """
         Execute full 8-stage recommendation workflow (Algorithm 1).
@@ -85,8 +86,12 @@ class NutriAgent:
         telemetry = self.iot.fetch_user_telemetry(active_profile, mock_preset=activity_preset)
         budget = self.iot.calculate_dynamic_budget(active_profile, telemetry, meal_type=meal_type)
 
-        # Step 2 (Alg 1 Lines 08-09): Retrieve Spatial Nearby Candidates (1.2km -> 2.5km expansion)
-        raw_candidates = self.lbs.retrieve_nearby_meals(user_lat, user_lon, radius_km=radius_km)
+        # Step 2 (Alg 1 Lines 08-09): Retrieve Spatial Nearby Candidates (1.2km -> 2.5km + optional live OSM search)
+        raw_candidates = self.lbs.retrieve_nearby_meals(
+            user_lat, user_lon, radius_km=radius_km, enable_live_search=enable_live_search
+        )
+        lbs_source = getattr(self.lbs, "last_search_source", "local_catalog")
+        live_places = getattr(self.lbs, "last_live_places", [])
 
         # Step 3 (Alg 1 Line 10 & Alg 2): Enforce Deterministic Clinical & Allergen Hard-Constraint Gate
         safe_candidates = self.clinical_rules.filter_safe_candidates(raw_candidates, active_profile)
@@ -115,6 +120,8 @@ class NutriAgent:
                 "spatial_context": {
                     "user_lat": user_lat,
                     "user_lon": user_lon,
+                    "lbs_source": lbs_source,
+                    "live_nearby_places": live_places[:8],
                     "total_nearby_found": len(raw_candidates),
                     "safe_candidates_count": 0,
                     "clinical_rejected_count": rejected_count,
@@ -159,6 +166,8 @@ class NutriAgent:
             "spatial_context": {
                 "user_lat": user_lat,
                 "user_lon": user_lon,
+                "lbs_source": lbs_source,
+                "live_nearby_places": live_places[:8],
                 "total_nearby_found": len(raw_candidates),
                 "safe_candidates_count": len(safe_candidates),
                 "clinical_rejected_count": rejected_count,
@@ -328,7 +337,7 @@ class NutriAgent:
                 f"權重更新為 清淡={self.drl.user_flavor_weights[0]:.2f}, 便當={self.drl.user_flavor_weights[1]:.2f}, 高蛋白={self.drl.user_flavor_weights[2]:.2f}"
             )
 
-        # Execute 8-stage recommendation pipeline
+        # Execute 8-stage recommendation pipeline (with real-time OSM store search enabled for any GPS coordinate)
         rec_result = self.run_recommendation(
             user_profile=user_profile,
             user_lat=effective_lat,
@@ -336,18 +345,25 @@ class NutriAgent:
             activity_preset=effective_activity,
             meal_type=effective_meal_type,
             custom_allergens=effective_allergens,
-            user_query=user_message
+            user_query=user_message,
+            enable_live_search=True
         )
 
         budget = rec_result["metabolic_budget"]
         telemetry = rec_result["telemetry"]
         spatial = rec_result["spatial_context"]
 
+        lbs_source_label = {
+            "local_catalog": "本地精確菜單庫",
+            "osm_live_overpass": "OpenStreetMap 即時周邊實體店家搜尋",
+            "chain_standard_fallback": "所在區域全台連鎖超商標準鮮食檢索"
+        }.get(spatial.get("lbs_source", "local_catalog"), "空間檢索")
+
         reasoning_trace.append(
             f"⌚ **穿戴式 IoT 與動態代謝 (Algorithm 1 L02–07)**：步數 `{telemetry['step_count']}` 步、活動消耗 `{telemetry['active_calories_kcal']} kcal` (經 0.65 阻尼折算) → 動態 TDEE `{budget['dynamic_tdee_kcal']} kcal`，當餐預算 `{budget['target_meal_calories']} kcal`"
         )
         reasoning_trace.append(
-            f"📍 **LBS 空間檢索與臨床硬閘門 (Algorithm 2)**：周邊檢索 `{spatial['total_nearby_found']}` 道餐點 → 臨床與 TFDA 過敏原硬約束剔除 `{spatial['clinical_rejected_count']}` 道 → 安全候選池剩餘 `{spatial['safe_candidates_count']}` 道 (CVR = 0.0%, AVR = 0.0%)"
+            f"📍 **LBS 空間檢索 ({lbs_source_label}) 與臨床硬閘門 (Algorithm 2)**：於座標 `({effective_lat:.4f}, {effective_lon:.4f})` 周邊檢索 `{spatial['total_nearby_found']}` 道餐點 → 臨床與 TFDA 過敏原硬約束剔除 `{spatial['clinical_rejected_count']}` 道 → 安全候選池剩餘 `{spatial['safe_candidates_count']}` 道 (CVR = 0.0%, AVR = 0.0%)"
         )
         reasoning_trace.append(
             f"🤖 **Gemini 語義排序與數值接地檢查 (Algorithm 1 L14–22)**：{'已連線 Gemini API (' + self.drl.model_name + ')' if self.drl.is_gemini_configured else '內建臨床語義推論引擎'} 完成 Top-3 排序，並通過 `numbers_in(E) == db_values(R)` 一致性驗證"
