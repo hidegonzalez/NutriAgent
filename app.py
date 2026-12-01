@@ -766,7 +766,10 @@ HTML_TEMPLATE = r"""
 
         <!-- Wearable IoT & LBS Context -->
         <div class="side-card">
-            <div class="side-title">⌚ 穿戴式 IoT 活動與 📍 商圈定位</div>
+            <div class="side-title">
+                <span>⌚ 穿戴式 IoT 活動與 📍 座標定位</span>
+                <button class="btn-save-key" style="padding: 3px 8px; font-size: 11px;" onclick="detectUserGPS()">📍 抓 GPS</button>
+            </div>
             <div class="form-row">
                 <label>Health Connect / 穿戴式活動量模擬</label>
                 <select id="activityPreset">
@@ -777,23 +780,33 @@ HTML_TEMPLATE = r"""
                     <option value="offline_timeout">🔌 穿戴裝置逾時降級測試 (LOW_CONF)</option>
                 </select>
             </div>
-            <div class="form-row" style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px;">
+            <div class="form-row">
+                <label>用餐時段</label>
+                <select id="mealType">
+                    <option value="lunch" selected>午餐 (40% 配額)</option>
+                    <option value="dinner">晚餐 (35% 配額)</option>
+                    <option value="breakfast">早餐 (25% 配額)</option>
+                </select>
+            </div>
+            <div class="form-row">
+                <label>地標 / 商圈轉座標（選填，或直接輸入下方經緯度）</label>
+                <div class="api-key-group">
+                    <input type="text" id="inpLocationQuery" placeholder="例如：台大公館、大安森林公園" onkeydown="if(event.key==='Enter'){event.preventDefault();geocodeAddress();}">
+                    <button class="btn-save-key" onclick="geocodeAddress()">🔍 轉換</button>
+                </div>
+            </div>
+            <div class="form-row input-grid-2">
                 <div>
-                    <label>預設時段</label>
-                    <select id="mealType">
-                        <option value="lunch" selected>午餐 (40%)</option>
-                        <option value="dinner">晚餐 (35%)</option>
-                        <option value="breakfast">早餐 (25%)</option>
-                    </select>
+                    <label>緯度 (Latitude)</label>
+                    <input type="number" id="inpLat" value="25.0135" step="0.0001" min="-90" max="90">
                 </div>
                 <div>
-                    <label>預設商圈座標</label>
-                    <select id="locationSelect">
-                        <option value="25.0135,121.5342">台大公館商圈</option>
-                        <option value="25.0268,121.5358">大安森林公園</option>
-                        <option value="25.0350,121.5645">信義微風商圈</option>
-                    </select>
+                    <label>經度 (Longitude)</label>
+                    <input type="number" id="inpLon" value="121.5342" step="0.0001" min="-180" max="180">
                 </div>
+            </div>
+            <div id="locStatusMsg" style="font-size: 11px; color: var(--text-sub); margin-top: 4px;">
+                自動檢索半徑 1.2 km（不足 4 筆自動擴大至 2.5 km）
             </div>
         </div>
 
@@ -1014,6 +1027,61 @@ HTML_TEMPLATE = r"""
             if (el) el.remove();
         }
 
+        function getCustomCoordinates() {
+            const lat = parseFloat(document.getElementById("inpLat").value);
+            const lon = parseFloat(document.getElementById("inpLon").value);
+            return {
+                lat: Number.isFinite(lat) ? lat : 25.0135,
+                lon: Number.isFinite(lon) ? lon : 121.5342
+            };
+        }
+
+        function detectUserGPS() {
+            const statusEl = document.getElementById("locStatusMsg");
+            if (!navigator.geolocation) {
+                statusEl.innerText = "⚠️ 此瀏覽器不支援 GPS 定位，請直接輸入經緯度。";
+                return;
+            }
+            statusEl.innerText = "⏳ 正在取得目前裝置 GPS 座標...";
+            navigator.geolocation.getCurrentPosition(
+                (pos) => {
+                    document.getElementById("inpLat").value = pos.coords.latitude.toFixed(4);
+                    document.getElementById("inpLon").value = pos.coords.longitude.toFixed(4);
+                    statusEl.innerText = `✅ 已套用目前 GPS (${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)})`;
+                },
+                (err) => {
+                    statusEl.innerText = `⚠️ 無法取得 GPS (${err.message})，請手動輸入經緯度。`;
+                },
+                { timeout: 8000 }
+            );
+        }
+
+        async function geocodeAddress() {
+            const q = (document.getElementById("inpLocationQuery").value || "").trim();
+            const statusEl = document.getElementById("locStatusMsg");
+            if (!q) {
+                statusEl.innerText = "請輸入地標、商圈或地址名稱再按轉換。";
+                return;
+            }
+            statusEl.innerText = `🔍 正在查詢「${q}」座標...`;
+            try {
+                const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(q)}`;
+                const res = await fetch(url, { headers: { "Accept-Language": "zh-TW" } });
+                const list = await res.json();
+                if (list && list.length > 0) {
+                    const lat = parseFloat(list[0].lat).toFixed(4);
+                    const lon = parseFloat(list[0].lon).toFixed(4);
+                    document.getElementById("inpLat").value = lat;
+                    document.getElementById("inpLon").value = lon;
+                    statusEl.innerText = `✅ 已定位至 (${lat}, ${lon})`;
+                } else {
+                    statusEl.innerText = `⚠️ 查無「${q}」，請嘗試較完整地名或直接輸入經緯度。`;
+                }
+            } catch (e) {
+                statusEl.innerText = "⚠️ 座標查詢暫時失敗，請直接輸入經緯度。";
+            }
+        }
+
         async function sendChatMessage() {
             const input = document.getElementById("chatInput");
             const msg = input.value.trim();
@@ -1026,7 +1094,7 @@ HTML_TEMPLATE = r"""
             const customProfile = getCustomProfile();
             const activity = document.getElementById("activityPreset").value;
             const mealType = document.getElementById("mealType").value;
-            const locCoords = document.getElementById("locationSelect").value.split(",");
+            const coords = getCustomCoordinates();
 
             try {
                 const res = await fetch("/api/chat", {
@@ -1037,8 +1105,8 @@ HTML_TEMPLATE = r"""
                         custom_profile: customProfile,
                         activity_preset: activity,
                         meal_type: mealType,
-                        lat: parseFloat(locCoords[0]),
-                        lon: parseFloat(locCoords[1]),
+                        lat: coords.lat,
+                        lon: coords.lon,
                         allergens: getCheckedAllergens()
                     })
                 });
@@ -1149,7 +1217,7 @@ HTML_TEMPLATE = r"""
                 const customProfile = getCustomProfile();
                 const activity = document.getElementById("activityPreset").value;
                 const mealType = document.getElementById("mealType").value;
-                const locCoords = document.getElementById("locationSelect").value.split(",");
+                const coords = getCustomCoordinates();
                 document.getElementById("chatInput").value = "";
 
                 const res = await fetch("/api/chat", {
@@ -1160,8 +1228,8 @@ HTML_TEMPLATE = r"""
                         custom_profile: customProfile,
                         activity_preset: activity,
                         meal_type: mealType,
-                        lat: parseFloat(locCoords[0]),
-                        lon: parseFloat(locCoords[1]),
+                        lat: coords.lat,
+                        lon: coords.lon,
                         allergens: getCheckedAllergens()
                     })
                 });
