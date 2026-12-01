@@ -157,19 +157,61 @@ HTML_TEMPLATE = r"""
             margin-bottom: 4px;
         }
 
-        select, input[type="password"], input[type="text"] {
+        select, input[type="password"], input[type="text"], input[type="number"] {
             width: 100%;
-            padding: 8px 10px;
+            padding: 7px 9px;
             background: rgba(9, 13, 22, 0.9);
             border: 1px solid var(--border-color);
             border-radius: 7px;
             color: #fff;
             font-size: 12.5px;
             outline: none;
+            font-family: 'JetBrains Mono', 'Noto Sans TC', sans-serif;
         }
 
         select:focus, input:focus {
             border-color: var(--primary);
+        }
+
+        input.input-alert {
+            border-color: rgba(248, 113, 113, 0.85) !important;
+            color: #fca5a5;
+        }
+
+        .input-grid-2 {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 6px;
+        }
+
+        .input-grid-3 {
+            display: grid;
+            grid-template-columns: 1fr 1fr 1fr;
+            gap: 6px;
+        }
+
+        .rule-badges-wrap {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 5px;
+            margin-top: 8px;
+        }
+
+        .rule-badge {
+            font-size: 10.5px;
+            padding: 3px 7px;
+            border-radius: 6px;
+            font-weight: 600;
+        }
+        .rule-badge-danger {
+            background: rgba(239, 68, 68, 0.16);
+            border: 1px solid rgba(248, 113, 113, 0.45);
+            color: #fca5a5;
+        }
+        .rule-badge-safe {
+            background: rgba(16, 185, 129, 0.14);
+            border: 1px solid rgba(52, 211, 153, 0.35);
+            color: #6ee7b7;
         }
 
         .api-key-group {
@@ -631,18 +673,73 @@ HTML_TEMPLATE = r"""
             </div>
         </div>
 
-        <!-- User Clinical Profile -->
+        <!-- User Health & Checkup Input Form (Customizable by User) -->
         <div class="side-card">
-            <div class="side-title">👤 健檢報告與臨床表型 (Profile)</div>
-            <div class="form-row">
-                <select id="userSelect" onchange="updateProfileView()">
-                    {% for pid, p in profiles.items() %}
-                    <option value="{{ pid }}">{{ p.name }}</option>
-                    {% endfor %}
-                </select>
+            <div class="side-title">
+                <span>👤 個人資料與健檢數值輸入</span>
+                <span id="liveBmiBadge" class="status-pill status-local">BMI 22.5</span>
             </div>
-            <div id="profileDesc" style="font-size: 11px; color: var(--text-sub); line-height: 1.4;"></div>
-            <div id="profileMetrics" class="metrics-mini"></div>
+            <div class="form-row input-grid-2">
+                <div>
+                    <label>稱呼（選填）</label>
+                    <input type="text" id="inpName" placeholder="例如：小明">
+                </div>
+                <div>
+                    <label>性別</label>
+                    <select id="inpGender" onchange="updateClinicalRuleBadges()">
+                        <option value="male" selected>男性</option>
+                        <option value="female">女性</option>
+                    </select>
+                </div>
+            </div>
+            <div class="form-row input-grid-3">
+                <div>
+                    <label>年齡 (歲)</label>
+                    <input type="number" id="inpAge" value="28" min="10" max="110" oninput="updateClinicalRuleBadges()">
+                </div>
+                <div>
+                    <label>身高 (cm)</label>
+                    <input type="number" id="inpHeight" value="170" min="100" max="230" oninput="updateClinicalRuleBadges()">
+                </div>
+                <div>
+                    <label>體重 (kg)</label>
+                    <input type="number" id="inpWeight" value="65" min="30" max="220" step="0.5" oninput="updateClinicalRuleBadges()">
+                </div>
+            </div>
+            <div style="font-size: 11px; color: var(--accent); font-weight: 700; margin: 8px 0 5px;">
+                🩺 健檢指標（超過門檻自動啟動臨床硬閘門）
+            </div>
+            <div class="form-row input-grid-2">
+                <div>
+                    <label>收縮壓 SBP (≥130)</label>
+                    <input type="number" id="inpSbp" value="120" min="70" max="240" oninput="updateClinicalRuleBadges()">
+                </div>
+                <div>
+                    <label>舒張壓 DBP (≥85)</label>
+                    <input type="number" id="inpDbp" value="78" min="40" max="150" oninput="updateClinicalRuleBadges()">
+                </div>
+            </div>
+            <div class="form-row input-grid-2">
+                <div>
+                    <label>空腹血糖 (≥100)</label>
+                    <input type="number" id="inpGlucose" value="92" min="50" max="400" oninput="updateClinicalRuleBadges()">
+                </div>
+                <div>
+                    <label>血尿酸 UA (≥7.0)</label>
+                    <input type="number" id="inpUric" value="5.5" min="1" max="20" step="0.1" oninput="updateClinicalRuleBadges()">
+                </div>
+            </div>
+            <div class="form-row input-grid-2">
+                <div>
+                    <label>LDL 膽固醇 (≥130)</label>
+                    <input type="number" id="inpLdl" value="110" min="30" max="350" oninput="updateClinicalRuleBadges()">
+                </div>
+                <div>
+                    <label>腎功能 eGFR (&lt;60)</label>
+                    <input type="number" id="inpEgfr" value="95" min="5" max="150" oninput="updateClinicalRuleBadges()">
+                </div>
+            </div>
+            <div id="activeRuleBadges" class="rule-badges-wrap"></div>
         </div>
 
         <!-- TFDA 11 Mandatory Allergens -->
@@ -772,30 +869,79 @@ HTML_TEMPLATE = r"""
     </main>
 
     <script>
-        const profiles = {{ profiles | tojson }};
         const ALLERGEN_KEYS = [
             "seafood", "crustacean", "fish", "peanuts", "tree_nuts",
             "gluten", "dairy", "egg", "soy", "sesame", "mango", "sulfites"
         ];
 
-        function updateProfileView() {
-            const selId = document.getElementById("userSelect").value;
-            const p = profiles[selId];
+        function getCustomProfile() {
+            const name = (document.getElementById("inpName").value || "").trim() || "使用者";
+            const gender = document.getElementById("inpGender").value;
+            const age = parseInt(document.getElementById("inpAge").value, 10) || 28;
+            const height_cm = parseFloat(document.getElementById("inpHeight").value) || 170;
+            const weight_kg = parseFloat(document.getElementById("inpWeight").value) || 65;
+            const sbp = parseFloat(document.getElementById("inpSbp").value) || 120;
+            const dbp = parseFloat(document.getElementById("inpDbp").value) || 78;
+            const fg = parseFloat(document.getElementById("inpGlucose").value) || 92;
+            const ua = parseFloat(document.getElementById("inpUric").value) || 5.5;
+            const ldl = parseFloat(document.getElementById("inpLdl").value) || 110;
+            const egfr = parseFloat(document.getElementById("inpEgfr").value) || 95;
+            const bmi = Number((weight_kg / Math.pow(height_cm / 100, 2)).toFixed(1));
+
+            return {
+                profile_id: "CUSTOM_USER",
+                name: name,
+                gender: gender,
+                age: age,
+                height_cm: height_cm,
+                weight_kg: weight_kg,
+                allergens: getCheckedAllergens(),
+                metrics: {
+                    blood_pressure_systolic: sbp,
+                    blood_pressure_diastolic: dbp,
+                    fasting_glucose_mg_dl: fg,
+                    uric_acid_mg_dl: ua,
+                    ldl_c_mg_dl: ldl,
+                    egfr_ml_min: egfr,
+                    bmi: bmi
+                }
+            };
+        }
+
+        function updateClinicalRuleBadges() {
+            const p = getCustomProfile();
             const m = p.metrics;
-            const allgList = p.allergens || [];
 
-            ALLERGEN_KEYS.forEach(k => {
-                const el = document.getElementById("allg_" + k);
-                if (el) el.checked = allgList.includes(k);
-            });
+            document.getElementById("liveBmiBadge").innerText = `BMI ${m.bmi}`;
 
-            document.getElementById("profileDesc").innerText = p.description;
-            document.getElementById("profileMetrics").innerHTML = `
-                <div class="metric-chip"><span>血壓</span><span class="${m.blood_pressure_systolic >= 130 ? 'val-danger' : 'val-safe'}">${m.blood_pressure_systolic}/${m.blood_pressure_diastolic}</span></div>
-                <div class="metric-chip"><span>空腹血糖</span><span class="${m.fasting_glucose_mg_dl >= 100 ? 'val-danger' : 'val-safe'}">${m.fasting_glucose_mg_dl} mg/dL</span></div>
-                <div class="metric-chip"><span>血尿酸</span><span class="${m.uric_acid_mg_dl >= 7.0 ? 'val-danger' : 'val-safe'}">${m.uric_acid_mg_dl} mg/dL</span></div>
-                <div class="metric-chip"><span>LDL 膽固醇</span><span class="${m.ldl_c_mg_dl >= 130 ? 'val-warning' : 'val-safe'}">${m.ldl_c_mg_dl} mg/dL</span></div>
-            `;
+            // Highlight threshold-exceeding input boxes
+            document.getElementById("inpSbp").classList.toggle("input-alert", m.blood_pressure_systolic >= 130);
+            document.getElementById("inpDbp").classList.toggle("input-alert", m.blood_pressure_diastolic >= 85);
+            document.getElementById("inpGlucose").classList.toggle("input-alert", m.fasting_glucose_mg_dl >= 100);
+            document.getElementById("inpUric").classList.toggle("input-alert", m.uric_acid_mg_dl >= 7.0);
+            document.getElementById("inpLdl").classList.toggle("input-alert", m.ldl_c_mg_dl >= 130);
+            document.getElementById("inpEgfr").classList.toggle("input-alert", m.egfr_ml_min < 60);
+
+            const badges = [];
+            if (m.blood_pressure_systolic >= 130 || m.blood_pressure_diastolic >= 85) {
+                badges.push('<span class="rule-badge rule-badge-danger">🔴 高血壓 DASH：鈉≤700mg & 禁油炸</span>');
+            }
+            if (m.fasting_glucose_mg_dl >= 100) {
+                badges.push('<span class="rule-badge rule-badge-danger">🔴 控糖 ADA：禁高GI & 糖≤5g</span>');
+            }
+            if (m.uric_acid_mg_dl >= 7.0) {
+                badges.push('<span class="rule-badge rule-badge-danger">🔴 痛風 ACR：禁高普林</span>');
+            }
+            if (m.ldl_c_mg_dl >= 130) {
+                badges.push('<span class="rule-badge rule-badge-danger">🔴 高血脂：飽和脂肪≤5g</span>');
+            }
+            if (m.egfr_ml_min < 60) {
+                badges.push('<span class="rule-badge rule-badge-danger">🔴 腎功能 CKD：限高鉀高磷</span>');
+            }
+            if (badges.length === 0) {
+                badges.push('<span class="rule-badge rule-badge-safe">✅ 健檢數值正常（標準均衡飲食）</span>');
+            }
+            document.getElementById("activeRuleBadges").innerHTML = badges.join("");
         }
 
         function getCheckedAllergens() {
@@ -877,7 +1023,7 @@ HTML_TEMPLATE = r"""
             appendUserBubble(msg);
             appendLoadingBubble();
 
-            const selId = document.getElementById("userSelect").value;
+            const customProfile = getCustomProfile();
             const activity = document.getElementById("activityPreset").value;
             const mealType = document.getElementById("mealType").value;
             const locCoords = document.getElementById("locationSelect").value.split(",");
@@ -888,7 +1034,7 @@ HTML_TEMPLATE = r"""
                     headers: {"Content-Type": "application/json"},
                     body: JSON.stringify({
                         message: msg,
-                        profile_id: selId,
+                        custom_profile: customProfile,
                         activity_preset: activity,
                         meal_type: mealType,
                         lat: parseFloat(locCoords[0]),
@@ -1000,7 +1146,7 @@ HTML_TEMPLATE = r"""
                 document.getElementById("chatInput").value = labelMap[feedbackType];
                 // Directly invoke /api/chat without duplicating user bubble
                 appendLoadingBubble();
-                const selId = document.getElementById("userSelect").value;
+                const customProfile = getCustomProfile();
                 const activity = document.getElementById("activityPreset").value;
                 const mealType = document.getElementById("mealType").value;
                 const locCoords = document.getElementById("locationSelect").value.split(",");
@@ -1011,7 +1157,7 @@ HTML_TEMPLATE = r"""
                     headers: {"Content-Type": "application/json"},
                     body: JSON.stringify({
                         message: labelMap[feedbackType],
-                        profile_id: selId,
+                        custom_profile: customProfile,
                         activity_preset: activity,
                         meal_type: mealType,
                         lat: parseFloat(locCoords[0]),
@@ -1059,18 +1205,82 @@ HTML_TEMPLATE = r"""
             location.reload();
         }
 
-        window.onload = updateProfileView;
+        window.onload = updateClinicalRuleBadges;
     </script>
 </body>
 </html>
 """
 
 
+def build_profile_from_request(data: dict) -> dict:
+    """
+    Build an operational user clinical profile from user-submitted `custom_profile`
+    inputs, falling back to `profile_id` lookup for backward compatibility.
+    """
+    custom = data.get("custom_profile")
+    if isinstance(custom, dict):
+        raw_m = custom.get("metrics") or {}
+        height_cm = max(100.0, min(230.0, float(custom.get("height_cm", 170.0))))
+        weight_kg = max(30.0, min(220.0, float(custom.get("weight_kg", 65.0))))
+        age = max(10, min(110, int(custom.get("age", 28))))
+        gender = str(custom.get("gender", "male")).lower()
+        if gender not in ("male", "female"):
+            gender = "male"
+
+        sbp = float(raw_m.get("blood_pressure_systolic", 120.0))
+        dbp = float(raw_m.get("blood_pressure_diastolic", 78.0))
+        fg = float(raw_m.get("fasting_glucose_mg_dl", 92.0))
+        ua = float(raw_m.get("uric_acid_mg_dl", 5.5))
+        ldl = float(raw_m.get("ldl_c_mg_dl", 110.0))
+        egfr = float(raw_m.get("egfr_ml_min", 95.0))
+        bmi = round(weight_kg / ((height_cm / 100.0) ** 2), 1)
+
+        conditions = []
+        if sbp >= 130.0 or dbp >= 85.0:
+            conditions.append("Hypertension_Stage1")
+        if fg >= 100.0:
+            conditions.append("Pre_Diabetes")
+        if ua >= 7.0:
+            conditions.append("Hyperuricemia")
+        if ldl >= 130.0:
+            conditions.append("Hyperlipidemia_Borderline")
+        if egfr < 60.0:
+            conditions.append("CKD_Stage3Plus")
+        if data.get("activity_preset") == "high_active" and not conditions:
+            conditions.append("Athletic_Hyperactive")
+        if not conditions:
+            conditions.append("Healthy_Normal")
+
+        name = str(custom.get("name", "")).strip() or "使用者"
+        return {
+            "profile_id": "CUSTOM_USER",
+            "name": name,
+            "description": "使用者自訂輸入之個人基本資料與健檢指標",
+            "age": age,
+            "gender": gender,
+            "height_cm": height_cm,
+            "weight_kg": weight_kg,
+            "allergens": list(custom.get("allergens", [])),
+            "metrics": {
+                "blood_pressure_systolic": sbp,
+                "blood_pressure_diastolic": dbp,
+                "fasting_glucose_mg_dl": fg,
+                "uric_acid_mg_dl": ua,
+                "ldl_c_mg_dl": ldl,
+                "egfr_ml_min": egfr,
+                "bmi": bmi
+            },
+            "clinical_conditions": conditions
+        }
+
+    profile_id = data.get("profile_id", "P_001_HYPERTENSION")
+    return PROFILES.get(profile_id, PROFILES["P_001_HYPERTENSION"])
+
+
 @app.route("/")
 def index():
     return render_template_string(
         HTML_TEMPLATE,
-        profiles=PROFILES,
         gemini_configured=agent.drl.is_gemini_configured,
         gemini_model=agent.drl.model_name
     )
@@ -1097,8 +1307,7 @@ def api_config():
 def api_chat():
     data = request.get_json() or {}
     user_message = data.get("message", "請幫我推薦適合的餐點")
-    profile_id = data.get("profile_id", "P_001_HYPERTENSION")
-    user_profile = PROFILES.get(profile_id, PROFILES["P_001_HYPERTENSION"])
+    user_profile = build_profile_from_request(data)
 
     lat = float(data.get("lat", 25.0135))
     lon = float(data.get("lon", 121.5342))
@@ -1121,8 +1330,7 @@ def api_chat():
 @app.route("/api/recommend", methods=["POST"])
 def api_recommend():
     data = request.get_json() or {}
-    profile_id = data.get("profile_id", "P_001_HYPERTENSION")
-    user_profile = PROFILES.get(profile_id, PROFILES["P_001_HYPERTENSION"])
+    user_profile = build_profile_from_request(data)
 
     lat = float(data.get("lat", 25.0135))
     lon = float(data.get("lon", 121.5342))
