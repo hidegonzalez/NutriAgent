@@ -178,9 +178,14 @@ class ClinicalRulesEngine:
         """
         metrics = health_profile.get("metrics", {})
         allergens = health_profile.get("allergens", [])
-        tips = [
-            "⚠️ 臨床安全守門提醒：周邊目前無完全符合您所有健檢紅字與過敏原限制的現成套裝餐點，系統堅持「不放寬醫療安全規則 (Zero Tolerance)」。"
-        ]
+        if not candidates:
+            tips = [
+                "📍 空間檢索提醒：您目前設定的座標半徑 2.5 km 內尚未收錄實體店家菜單（目前原型示範資料庫集中於台大公館商圈 `25.0135, 121.5342` 周邊）。以下依您的健檢指標與過敏原提供安全點餐原則："
+            ]
+        else:
+            tips = [
+                "⚠️ 臨床安全守門提醒：周邊目前無完全符合您所有健檢紅字與過敏原限制的現成套裝餐點，系統堅持「不放寬醫療安全規則 (Zero Tolerance)」。"
+            ]
         if allergens:
             names = [self.ALLERGEN_DISPLAY_NAMES.get(a.lower(), a) for a in allergens]
             tips.append(f"🛡️ 過敏原防護：點餐時請主動告知店家避開【{', '.join(names)}】及相關共用醬料（如沙茶醬、麻醬、海鮮高湯）。")

@@ -64,8 +64,8 @@ class SpatialLBSEngine:
                 m_copy["walking_time_min"] = max(1, int(round(dist * 12.0)))  # ~5 km/h walking speed
                 candidates.append(m_copy)
 
-        # Graceful degradation: if fewer than 4 candidates, expand search radius
-        if len(candidates) < 4 and radius_km < 3.0:
+        # Graceful degradation (Algorithm 1 Line 09): expand radius once from 1.2 km to 2.5 km
+        if len(candidates) < 4 and radius_km < 2.5:
             return self.retrieve_nearby_meals(user_lat, user_lon, radius_km=2.5)
 
         return sorted(candidates, key=lambda x: x["distance_km"])

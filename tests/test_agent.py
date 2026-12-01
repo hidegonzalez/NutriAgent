@@ -195,6 +195,19 @@ class TestNutriAgent(unittest.TestCase):
         self.assertGreaterEqual(len(chat_res["reasoning_trace"]), 3)
         self.assertGreater(len(chat_res["recommendations"]), 0)
 
+    def test_10_far_coordinates_no_recursion_error(self):
+        """Verify coordinates outside 2.5km radius expand once without RecursionError and return no_compliant_meal."""
+        p_hyp = self.profiles["P_001_HYPERTENSION"]
+        res = self.agent.run_recommendation(
+            user_profile=p_hyp,
+            user_lat=24.1500,
+            user_lon=120.6700,
+            activity_preset="moderate"
+        )
+        self.assertEqual(res["status"], "no_compliant_meal")
+        self.assertEqual(len(res["recommendations"]), 0)
+        self.assertGreater(len(res["order_tips"]), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

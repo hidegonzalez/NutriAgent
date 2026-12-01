@@ -854,7 +854,7 @@ HTML_TEMPLATE = r"""
                     <div style="font-weight: 700; color: #34d399; margin-bottom: 6px;">
                         NutriAgent 臨床外食決策代理人
                     </div>
-                    <p>您好！我是結合 **穿戴式 IoT 動態代謝**、**臨床營養硬約束閘門 (2025 AHA/ACC 高血壓、ADA 2026 糖尿病、2020 ACR 痛風、TFDA 11 類過敏原)** 與 **Google Gemini API** 的對談式外食決策 Agent。</p>
+                    <p>您好！我是結合 <strong>穿戴式 IoT 動態代謝</strong>、<strong>臨床營養硬約束閘門 (2025 AHA/ACC 高血壓、ADA 2026 糖尿病、2020 ACR 痛風、TFDA 11 類過敏原)</strong> 與 <strong>Google Gemini API</strong> 的對談式外食決策 Agent。</p>
                     <p style="margin-top: 8px; color: #cbd5e1; font-size: 13.5px;">
                         您可以直接在下方用自然語言告訴我您現在想吃什麼、在哪裡、或是詢問某道餐點能不能吃，也可以直接點擊下方快捷提問開始對話：
                     </p>
@@ -1373,26 +1373,35 @@ def api_config():
 
 @app.route("/api/chat", methods=["POST"])
 def api_chat():
-    data = request.get_json() or {}
-    user_message = data.get("message", "請幫我推薦適合的餐點")
-    user_profile = build_profile_from_request(data)
+    try:
+        data = request.get_json() or {}
+        user_message = data.get("message", "請幫我推薦適合的餐點")
+        user_profile = build_profile_from_request(data)
 
-    lat = float(data.get("lat", 25.0135))
-    lon = float(data.get("lon", 121.5342))
-    activity_preset = data.get("activity_preset", "moderate")
-    meal_type = data.get("meal_type", "lunch")
-    custom_allergens = data.get("allergens", None)
+        lat = float(data.get("lat", 25.0135))
+        lon = float(data.get("lon", 121.5342))
+        activity_preset = data.get("activity_preset", "moderate")
+        meal_type = data.get("meal_type", "lunch")
+        custom_allergens = data.get("allergens", None)
 
-    result = agent.chat(
-        user_message=user_message,
-        user_profile=user_profile,
-        user_lat=lat,
-        user_lon=lon,
-        activity_preset=activity_preset,
-        meal_type=meal_type,
-        custom_allergens=custom_allergens
-    )
-    return jsonify(result)
+        result = agent.chat(
+            user_message=user_message,
+            user_profile=user_profile,
+            user_lat=lat,
+            user_lon=lon,
+            activity_preset=activity_preset,
+            meal_type=meal_type,
+            custom_allergens=custom_allergens
+        )
+        return jsonify(result)
+    except Exception as exc:
+        return jsonify({
+            "status": "error",
+            "reply": f"⚠️ 系統處理請求時發生例外：{exc}。請確認輸入數值或稍後再試。",
+            "reasoning_trace": [],
+            "recommendations": [],
+            "order_tips": []
+        }), 500
 
 
 @app.route("/api/recommend", methods=["POST"])
