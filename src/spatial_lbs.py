@@ -13,6 +13,7 @@ import time
 import json
 import urllib.request
 import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import List, Dict, Any, Optional, Tuple
 
@@ -163,44 +164,41 @@ class SpatialLBSEngine:
         c = 2.0 * math.atan2(math.sqrt(a), math.sqrt(1.0 - a))
         return round(R * c, 3)
 
-    def _query_google_places(
+    INAPPROPRIATE_STORE_KEYWORDS: List[str] = [
+        "肉包", "包子", "饅頭", "豆漿", "永和", "燒餅", "油條",
+        "炸雞", "鹹酥雞", "鹽酥雞", "雞排", "飲料", "手搖", "茶飲", "珍奶",
+        "冰店", "甜品", "蛋糕", "麵包", "烘焙", "水餃", "鍋貼", "臭豆腐",
+        "滷味", "串燒", "酒吧", "宵夜", "夜市", "麥當勞", "肯德基", "漢堡王",
+        "披薩", "pizza", "必勝客", "達美樂", "mcdonald", "kfc", "burger king"
+    ]
+
+    GOOGLE_CATEGORY_QUERIES: List[Tuple[str, str]] = [
+        ("FIT_", "健康餐盒 舒肥 水煮餐"),
+        ("HOT_", "涮涮鍋 個人小火鍋"),
+        ("NOO_", "越南河粉 越式料理"),
+        ("POKE_", "夏威夷拌飯 Poke 輕食沙拉"),
+    ]
+
+    def _query_google_places_text(
         self,
+        api_key: str,
+        prefix: str,
+        text_query: str,
         user_lat: float,
         user_lon: float,
-        radius_m: int = 1200,
-        transport_mode: str = "walking"
+        radius_m: int,
+        transport_mode: str
     ) -> List[Dict[str, Any]]:
-        """
-        Query Google Maps Places API (New) `searchNearby` when GOOGLE_MAPS_API_KEY is set.
-        Uses Pro-tier FieldMask + 30-minute spatial grid cache (~100m bucket) to minimize quota usage.
-        Returns real nearby restaurants/cafes/stores with exact `googleMapsUri` direct store links.
-        """
-        api_key = os.environ.get("GOOGLE_MAPS_API_KEY", "").strip()
-        if not api_key:
-            return []
-
-        clamped_m = max(300, min(int(radius_m), 10000))
-        cache_key = f"{round(user_lat, 3)}_{round(user_lon, 3)}_{round(clamped_m / 500)}"
-        now = time.time()
-        cached = self._places_cache.get(cache_key)
-        if cached and (now - cached[0]) < self._places_cache_ttl_sec:
-            return cached[1]
-
-        url = "https://places.googleapis.com/v1/places:searchNearby"
+        """Run a single Google Places API (New) Text Search for a specific dining category."""
+        url = "https://places.googleapis.com/v1/places:searchText"
         payload = {
-            "includedTypes": [
-                "restaurant",
-                "cafe",
-                "meal_takeaway",
-                "convenience_store",
-            ],
-            "maxResultCount": 20,
+            "textQuery": text_query,
             "languageCode": "zh-TW",
-            "rankPreference": "DISTANCE",
-            "locationRestriction": {
+            "maxResultCount": 5,
+            "locationBias": {
                 "circle": {
                     "center": {"latitude": float(user_lat), "longitude": float(user_lon)},
-                    "radius": float(clamped_m),
+                    "radius": float(radius_m),
                 }
             },
         }
@@ -221,7 +219,8 @@ class SpatialLBSEngine:
             with urllib.request.urlopen(req, timeout=6.0) as resp:
                 parsed = json.loads(resp.read().decode("utf-8"))
 
-            places: List[Dict[str, Any]] = []
+            max_km = max(radius_m / 1000.0, 2.5)
+            results: List[Dict[str, Any]] = []
             for p in parsed.get("places", []):
                 name = (p.get("displayName") or {}).get("text", "").strip()
                 loc = p.get("location") or {}
@@ -229,16 +228,22 @@ class SpatialLBSEngine:
                 lon = loc.get("longitude")
                 if not name or lat is None or lon is None:
                     continue
+                name_l = name.lower()
+                if any(bad in name_l for bad in self.INAPPROPRIATE_STORE_KEYWORDS):
+                    continue
                 dist = self.haversine_distance(user_lat, user_lon, float(lat), float(lon))
+                if dist > max_km:
+                    continue
                 primary_type = str(p.get("primaryType") or "").lower()
                 types_list = [str(t).lower() for t in (p.get("types") or [])]
-                places.append({
+                results.append({
                     "name": name,
                     "brand": "",
-                    "shop": "convenience" if ("convenience_store" in types_list or primary_type == "convenience_store") else "",
-                    "amenity": "cafe" if ("cafe" in types_list or "coffee_shop" in types_list) else "restaurant",
+                    "shop": "",
+                    "amenity": "restaurant",
                     "cuisine": " ".join([primary_type] + types_list),
                     "primary_type": primary_type,
+                    "forced_prefix": prefix,
                     "google_maps_uri": p.get("googleMapsUri", ""),
                     "lat": float(lat),
                     "lon": float(lon),
@@ -247,42 +252,84 @@ class SpatialLBSEngine:
                     "travel_time_min": self.estimate_travel_minutes(dist, transport_mode),
                     "source": "google_places_live",
                 })
-            places.sort(key=lambda x: x["distance_km"])
-            self._places_cache[cache_key] = (now, places)
-            return places
+            return sorted(results, key=lambda x: x["distance_km"])
         except Exception:
             return []
 
+    def _query_google_places(
+        self,
+        user_lat: float,
+        user_lon: float,
+        radius_m: int = 1200,
+        transport_mode: str = "walking"
+    ) -> List[Dict[str, Any]]:
+        """
+        Query Google Maps Places API (New) `searchText` across verified healthy dining categories
+        in parallel when GOOGLE_MAPS_API_KEY is set, ensuring every returned store genuinely sells
+        that category (e.g., real 健康餐盒, 涮涮鍋, 越式河粉, 波奇拌飯) instead of random nearby shops.
+        Uses 30-minute spatial grid cache to conserve API quota.
+        """
+        api_key = os.environ.get("GOOGLE_MAPS_API_KEY", "").strip()
+        if not api_key:
+            return []
+
+        clamped_m = max(500, min(int(radius_m), 10000))
+        cache_key = f"txt_{round(user_lat, 3)}_{round(user_lon, 3)}_{round(clamped_m / 500)}"
+        now = time.time()
+        cached = self._places_cache.get(cache_key)
+        if cached and (now - cached[0]) < self._places_cache_ttl_sec:
+            return cached[1]
+
+        places: List[Dict[str, Any]] = []
+        seen_names: set = set()
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            futures = [
+                pool.submit(
+                    self._query_google_places_text,
+                    api_key, prefix, q, user_lat, user_lon, clamped_m, transport_mode
+                )
+                for prefix, q in self.GOOGLE_CATEGORY_QUERIES
+            ]
+            for fut in futures:
+                for item in fut.result():
+                    if item["name"] not in seen_names:
+                        seen_names.add(item["name"])
+                        places.append(item)
+
+        places.sort(key=lambda x: x["distance_km"])
+        if places:
+            self._places_cache[cache_key] = (now, places)
+        return places
+
     def _match_google_place_prefix(self, place: Dict[str, Any]) -> Optional[str]:
-        """Map a real Google Places store to the closest verified clinical nutrition template prefix."""
-        # 1. Exact keyword/brand rule match first
+        """Strictly map a real Google Places store to a matching clinical nutrition template prefix."""
+        name_l = str(place.get("name", "")).lower()
+        if any(bad in name_l for bad in self.INAPPROPRIATE_STORE_KEYWORDS):
+            return None
+
+        # If fetched via targeted category Text Search, trust the category tag after blacklist check
+        if place.get("forced_prefix"):
+            return str(place["forced_prefix"])
+
+        # 1. Exact keyword/brand rule match
         prefix = self._match_brand_prefix(place)
         if prefix:
             return prefix
 
-        # 2. Google Places primaryType / types mapping for real local restaurants
+        # 2. Strict cuisine type match (never blindly map generic 'restaurant' or 'breakfast_restaurant'!)
         cuisine = str(place.get("cuisine", "")).lower()
-        name_l = str(place.get("name", "")).lower()
-
         if any(t in cuisine for t in ["hot_pot", "shabu"]) or "鍋" in name_l:
             return "HOT_"
-        if any(t in cuisine for t in ["vietnamese", "ramen", "noodle"]) or any(k in name_l for k in ["麵", "粉", "拉麵", "米線"]):
+        if any(t in cuisine for t in ["vietnamese"]) or any(k in name_l for k in ["河粉", "越式", "越南"]):
             return "NOO_"
-        if any(t in cuisine for t in ["japanese", "sushi", "izakaya"]):
+        if any(k in name_l for k in ["健康餐", "舒肥", "水煮", "低卡", "餐盒", "能量", "給力", "野餐", "輕島"]):
+            return "FIT_"
+        if any(k in name_l for k in ["波奇", "poke", "夏威夷拌飯"]):
+            return "POKE_"
+        if any(k in name_l for k in ["大戶屋", "彌生軒", "勝博殿", "定食"]):
             return "JPN_"
-        if any(t in cuisine for t in ["salad", "vegan", "vegetarian", "health", "mediterranean"]):
-            return "FIT_"
-        if any(t in cuisine for t in ["sandwich", "brunch", "breakfast", "cafe", "coffee_shop", "bakery"]):
+        if any(k in name_l for k in ["路易莎", "星巴克", "starbucks", "louisa", "早午餐", "brunch", "溫沙拉"]):
             return "CAFE_"
-        if any(t in cuisine for t in ["taiwanese", "chinese", "asian", "meal_takeaway", "fast_food"]):
-            # Avoid mapping fried-chicken/burger fast food to healthy bento
-            if any(bad in name_l for bad in ["麥當勞", "肯德基", "漢堡王", "摩斯", "炸雞", "鹹酥雞", "披薩", "pizza", "mcdonald", "kfc"]):
-                return None
-            return "LSH_"
-        if "restaurant" in cuisine:
-            if any(bad in name_l for bad in ["麥當勞", "肯德基", "漢堡王", "炸雞", "燒烤", "吃到飽", "酒吧", "bar"]):
-                return None
-            return "FIT_"
         return None
 
     def _query_overpass_stores(

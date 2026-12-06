@@ -367,7 +367,10 @@ class TestNutriAgent(unittest.TestCase):
         self.assertEqual(direct["maps_url"], "https://maps.google.com/?cid=11447231364037503928")
         self.assertEqual(lbs._match_google_place_prefix({"name": "這一鍋 竹北光明殿", "cuisine": "hot_pot_restaurant"}), "HOT_")
         self.assertEqual(lbs._match_google_place_prefix({"name": "Starbucks星巴克", "cuisine": "cafe"}), "CAFE_")
+        self.assertEqual(lbs._match_google_place_prefix({"name": "野餐，日-健康餐盒（新竹竹北店）", "cuisine": "restaurant"}), "FIT_")
         self.assertIsNone(lbs._match_google_place_prefix({"name": "麥當勞-竹北中華餐廳", "cuisine": "fast_food_restaurant"}))
+        self.assertIsNone(lbs._match_google_place_prefix({"name": "(郎)港式鮮肉包 - 竹北店", "cuisine": "restaurant"}))
+        self.assertIsNone(lbs._match_google_place_prefix({"name": "永和豆漿", "cuisine": "breakfast_restaurant"}))
 
 
 if __name__ == "__main__":
