@@ -1501,7 +1501,11 @@ def api_wearable_screenshot():
 
         extracted, err = agent.drl.extract_wearable_from_image(image_b64, mime_type=mime_type)
         if err or not extracted:
-            return jsonify({"status": "error", "error": err or "截圖辨識失敗"}), 400
+            return jsonify({
+                "status": "error",
+                "error": err or "截圖辨識失敗",
+                "debug_error": agent.drl.last_api_error
+            }), 400
 
         steps = extracted.get("step_count")
         kcal = extracted.get("active_calories_kcal")
@@ -1698,12 +1702,18 @@ def api_recommend():
 @app.route("/healthz", methods=["GET"])
 def healthz():
     """Health check endpoint for Render / cloud platforms (never exposes secrets)."""
-    return jsonify({
+    resp = {
         "status": "ok",
         "service": "NutriAgent",
         "gemini_configured": agent.drl.is_gemini_configured,
         "gemini_model": agent.drl.model_name
-    }), 200
+    }
+    if request.args.get("probe") == "1":
+        reply = agent.drl._call_gemini_api("Reply OK", max_output_tokens=16)
+        resp["probe_ok"] = bool(reply)
+        resp["last_used_model"] = agent.drl.last_used_model
+        resp["last_api_error"] = agent.drl.last_api_error
+    return jsonify(resp), 200
 
 
 @app.route("/api/feedback", methods=["POST"])

@@ -104,6 +104,7 @@ class GeminiRecommender(BaseRecommender):
     FALLBACK_MODELS = [
         "gemini-3.5-flash-lite",
         "gemini-flash-lite-latest",
+        "gemini-3.1-flash-lite",
         "gemini-3.8-flash",
         "gemini-3-flash-preview"
     ]
@@ -119,6 +120,7 @@ class GeminiRecommender(BaseRecommender):
         self.api_key = api_key or os.environ.get("GEMINI_API_KEY", "").strip()
         self.model_name = model_name or os.environ.get("GEMINI_MODEL", self.DEFAULT_MODEL)
         self.last_used_model = self.model_name
+        self.last_api_error = ""
         self.lr = lr
         self.gamma = gamma
         self.epsilon = epsilon
@@ -200,8 +202,18 @@ class GeminiRecommender(BaseRecommender):
                             parts = candidates[0].get("content", {}).get("parts", [])
                             if parts and "text" in parts[0]:
                                 self.last_used_model = model_id
+                                self.last_api_error = ""
                                 return parts[0]["text"].strip()
-                except Exception:
+                except urllib.error.HTTPError as e:
+                    err_snippet = ""
+                    try:
+                        err_snippet = e.read().decode("utf-8", errors="ignore")[:160]
+                    except Exception:
+                        pass
+                    self.last_api_error = f"{model_id}: HTTP {e.code} {err_snippet}"
+                    continue
+                except Exception as e:
+                    self.last_api_error = f"{model_id}: {type(e).__name__}"
                     continue
         return None
 
@@ -288,15 +300,30 @@ class GeminiRecommender(BaseRecommender):
                 steps_num = self._clean_numeric(parsed.get("step_count", parsed.get("steps")))
                 kcal_num = self._clean_numeric(parsed.get("active_calories_kcal", parsed.get("calories")))
                 hr_num = self._clean_numeric(parsed.get("heart_rate_avg_bpm", parsed.get("heart_rate")))
+                app_label = str(parsed.get("app_name") or "健康 App").strip()
+                # Google Fit main screen displays total daily calories (including BMR, often > 1200 kcal).
+                # Convert to estimated active calories using steps so BMR is not double-counted in dynamic TDEE.
+                if "google" in app_label.lower() and kcal_num is not None and kcal_num > 1200 and steps_num:
+                    kcal_num = round(steps_num * 0.045, 1)
                 cleaned = {
-                    "app_name": str(parsed.get("app_name") or "健康 App").strip(),
+                    "app_name": app_label,
                     "step_count": int(round(steps_num)) if steps_num is not None else None,
                     "active_calories_kcal": round(kcal_num, 1) if kcal_num is not None else None,
                     "heart_rate_avg_bpm": round(hr_num, 1) if hr_num is not None else None,
                 }
                 self.last_used_model = model_id
+                self.last_api_error = ""
                 return cleaned, None
-            except Exception:
+            except urllib.error.HTTPError as e:
+                err_snippet = ""
+                try:
+                    err_snippet = e.read().decode("utf-8", errors="ignore")[:160]
+                except Exception:
+                    pass
+                self.last_api_error = f"{model_id}: HTTP {e.code} {err_snippet}"
+                continue
+            except Exception as e:
+                self.last_api_error = f"{model_id}: {type(e).__name__}"
                 continue
         return None, "無法從這張圖片讀到步數，請確認截圖有顯示步數數字，或直接在下方輸入步數。"
 
