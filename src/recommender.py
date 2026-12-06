@@ -205,32 +205,44 @@ class GeminiRecommender(BaseRecommender):
                     continue
         return None
 
+    @staticmethod
+    def _clean_numeric(val: Any) -> Optional[float]:
+        """Safely extract float from values like '8,520 步', '430 千卡', 9420, or None."""
+        if val is None or isinstance(val, bool):
+            return None
+        if isinstance(val, (int, float)):
+            return float(val)
+        s = str(val).replace(",", "").strip()
+        m = re.search(r"-?\d+(?:\.\d+)?", s)
+        return float(m.group(0)) if m else None
+
     def extract_wearable_from_image(
         self,
         image_b64: str,
-        mime_type: str = "image/png"
+        mime_type: str = "image/jpeg"
     ) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
         """
         Use Google Gemini Multimodal Vision API to read today's step count, active calories,
         average heart rate, and app name from ANY smartwatch or phone health app screenshot
-        (Apple Health, Google Fit, Garmin Connect, Mi Fitness, Samsung Health, Fitbit, Strava).
+        (Mi Fitness / 小米運動健康, Google Fit, Apple Health, Garmin, Samsung Health, Fitbit, Strava).
         """
         if not self.is_gemini_configured:
-            return None, "尚未連線 Gemini API，無法進行截圖辨識，請改用下方快速輸入步數。"
+            return None, "目前無法使用圖片辨識，請改用下方輸入步數。"
         if not image_b64:
-            return None, "未收到圖片資料。"
+            return None, "未收到圖片。"
 
         prompt = (
-            "請仔細辨識這張手機健康 App 或智慧手錶畫面截圖中的今日運動與生理數據。\n"
-            "支援任何品牌（Apple 健康、Google Fit、Garmin、小米運動、Samsung Health、Fitbit、Strava 等）。\n"
-            "請只回傳合法 JSON 格式：\n"
-            "{\n"
-            '  "app_name": "辨識出的 App 或品牌名稱（例如 Apple Health / Google Fit / Garmin / 小米運動 / 健康截圖）",\n'
-            '  "step_count": 整數步數（若截圖未顯示則填 null）,\n'
-            '  "active_calories_kcal": 浮點數活動消耗大卡（若截圖未顯示則填 null）,\n'
-            '  "heart_rate_avg_bpm": 浮點數心率 bpm（若截圖未顯示則填 null）\n'
-            "}\n"
-            "注意：不要猜測未出現的數字，沒看到就填 null。"
+            "請仔細查看這張手機健康 App 或智慧手錶的螢幕截圖，提取今天的運動數據。\n"
+            "常見 App 關鍵字對照：\n"
+            "- 小米運動健康 / Mi Fitness / Zepp Life：「步數」「步」「卡路里」「千卡」「大卡」「熱量」「心率」「次/分」\n"
+            "- Google Fit：「步」「步數」「消耗的卡路里」「卡」「大卡」「kcal」「心率」「bpm」\n"
+            "- Apple 健康 / Samsung / Garmin / Fitbit / Strava：Steps, Calories, Active Energy, Heart Rate, bpm\n\n"
+            "請只輸出一個純 JSON 物件（不要多餘說明文字），格式如下：\n"
+            '{"app_name": "小米運動健康或Google Fit等名稱", "step_count": 8520, "active_calories_kcal": 320, "heart_rate_avg_bpm": 78}\n'
+            "規則：\n"
+            "1. step_count、active_calories_kcal、heart_rate_avg_bpm 請輸出純數字（去掉逗號與單位），若畫面上真的沒有該欄位才填 null。\n"
+            "2. 若畫面上只有『步數』沒有卡路里或心率，step_count 仍必須正確填寫，其餘填 null。\n"
+            "3. 若同時有目標值（如 8520 / 10000 步）與目前達成值，請取『目前實際達成值』（8520）。"
         )
         payload: Dict[str, Any] = {
             "contents": [
@@ -238,14 +250,13 @@ class GeminiRecommender(BaseRecommender):
                     "role": "user",
                     "parts": [
                         {"text": prompt},
-                        {"inline_data": {"mime_type": mime_type or "image/png", "data": image_b64}}
+                        {"inlineData": {"mimeType": mime_type or "image/jpeg", "data": image_b64}}
                     ]
                 }
             ],
             "generationConfig": {
                 "temperature": 0.1,
-                "maxOutputTokens": 300,
-                "responseMimeType": "application/json"
+                "maxOutputTokens": 400
             }
         }
 
@@ -257,24 +268,37 @@ class GeminiRecommender(BaseRecommender):
             headers = {"Content-Type": "application/json", "x-goog-api-key": self.api_key}
             try:
                 req = urllib.request.Request(url, data=body_bytes, headers=headers, method="POST")
-                with urllib.request.urlopen(req, timeout=20) as resp:
+                with urllib.request.urlopen(req, timeout=22) as resp:
                     resp_data = json.loads(resp.read().decode("utf-8"))
                 candidates = resp_data.get("candidates", [])
                 if not candidates:
                     continue
                 parts = candidates[0].get("content", {}).get("parts", [])
-                if not parts or "text" not in parts[0]:
+                text_chunks = [p["text"] for p in parts if isinstance(p, dict) and "text" in p]
+                if not text_chunks:
                     continue
-                raw_text = parts[0]["text"].strip()
-                # Strip markdown json fences if any
-                raw_text = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_text, flags=re.MULTILINE).strip()
-                parsed = json.loads(raw_text)
-                if isinstance(parsed, dict):
-                    self.last_used_model = model_id
-                    return parsed, None
+                raw_text = "\n".join(text_chunks).strip()
+                m_json = re.search(r"\{[\s\S]*\}", raw_text)
+                if not m_json:
+                    continue
+                parsed = json.loads(m_json.group(0))
+                if not isinstance(parsed, dict):
+                    continue
+
+                steps_num = self._clean_numeric(parsed.get("step_count", parsed.get("steps")))
+                kcal_num = self._clean_numeric(parsed.get("active_calories_kcal", parsed.get("calories")))
+                hr_num = self._clean_numeric(parsed.get("heart_rate_avg_bpm", parsed.get("heart_rate")))
+                cleaned = {
+                    "app_name": str(parsed.get("app_name") or "健康 App").strip(),
+                    "step_count": int(round(steps_num)) if steps_num is not None else None,
+                    "active_calories_kcal": round(kcal_num, 1) if kcal_num is not None else None,
+                    "heart_rate_avg_bpm": round(hr_num, 1) if hr_num is not None else None,
+                }
+                self.last_used_model = model_id
+                return cleaned, None
             except Exception:
                 continue
-        return None, "截圖辨識暫時失敗，請確認圖片清晰或直接於下方輸入今日步數。"
+        return None, "無法從這張圖片讀到步數，請確認截圖有顯示步數數字，或直接在下方輸入步數。"
 
     def encode_state(self, user_profile: Dict[str, Any], budget: Dict[str, Any], hour: int = 12) -> np.ndarray:
         """

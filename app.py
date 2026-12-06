@@ -1,10 +1,9 @@
 """
-NutriAgent - ChatGPT-Style Conversational AI Agent Web Interface
+NutriAgent - Mobile-First Clean Conversational Dietary Assistant
 Module: app.py
-Description: Interactive conversational web application powered by Flask & Google Gemini API.
-Combines multi-turn natural language dialogue with real-time wearable IoT telemetry,
-deterministic clinical & TFDA-11 allergen hard-constraint gating, spatial LBS retrieval,
-and online preference adaptation.
+Description: Flask web server featuring a clean, mobile-friendly ChatGPT-style UI
+(zero technical jargon), client-side screenshot compression for Gemini Vision wearable OCR,
+automatic GPS + distance/transport selection, and unified multi-platform wearable OAuth/webhooks.
 """
 
 import os
@@ -39,24 +38,22 @@ HTML_TEMPLATE = r"""
 <html lang="zh-TW">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>NutriAgent 智動食健 — Gemini 臨床營養與穿戴 IoT 對談式決策代理人</title>
-    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover">
+    <title>NutriAgent 外食健康助手</title>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
     <style>
         :root {
-            --bg-main: #0b0f19;
-            --bg-sidebar: #111827;
-            --bg-card: rgba(30, 41, 59, 0.75);
-            --bg-user-msg: #059669;
-            --bg-agent-msg: rgba(30, 41, 59, 0.85);
-            --border-color: rgba(255, 255, 255, 0.1);
+            --bg-main: #0d1117;
+            --bg-sidebar: #161b22;
+            --bg-card: #1c2330;
+            --bg-input: #0d1117;
+            --border: rgba(255, 255, 255, 0.1);
             --primary: #10b981;
-            --primary-hover: #059669;
+            --primary-dark: #059669;
             --accent: #38bdf8;
-            --warning: #f59e0b;
-            --danger: #ef4444;
-            --text-main: #f8fafc;
-            --text-sub: #94a3b8;
+            --danger: #f87171;
+            --text: #f3f4f6;
+            --text-sub: #9ca3af;
         }
 
         * {
@@ -64,116 +61,158 @@ HTML_TEMPLATE = r"""
             margin: 0;
             padding: 0;
             font-family: 'Noto Sans TC', -apple-system, BlinkMacSystemFont, sans-serif;
+            -webkit-tap-highlight-color: transparent;
         }
 
-        body {
-            background-color: var(--bg-main);
-            color: var(--text-main);
-            height: 100vh;
-            display: flex;
+        html, body {
+            height: 100%;
+            height: 100dvh;
+            background: var(--bg-main);
+            color: var(--text);
             overflow: hidden;
         }
 
-        /* Left Sidebar (ChatGPT Style) */
+        .app-shell {
+            display: flex;
+            height: 100dvh;
+            width: 100%;
+            position: relative;
+        }
+
+        /* Backdrop for Mobile Drawer */
+        .drawer-backdrop {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.65);
+            z-index: 90;
+            backdrop-filter: blur(2px);
+        }
+        .drawer-backdrop.open {
+            display: block;
+        }
+
+        /* Left Settings Panel (Desktop Fixed / Mobile Slide-Out Drawer) */
         .sidebar {
-            width: 360px;
-            min-width: 360px;
-            background-color: var(--bg-sidebar);
-            border-right: 1px solid var(--border-color);
+            width: 330px;
+            min-width: 330px;
+            background: var(--bg-sidebar);
+            border-right: 1px solid var(--border);
             display: flex;
             flex-direction: column;
-            height: 100vh;
-            overflow-y: auto;
-            padding: 16px;
-            gap: 14px;
+            height: 100dvh;
+            z-index: 100;
         }
 
-        .sidebar::-webkit-scrollbar, .chat-stream::-webkit-scrollbar {
-            width: 6px;
-        }
-        .sidebar::-webkit-scrollbar-thumb, .chat-stream::-webkit-scrollbar-thumb {
-            background: rgba(255, 255, 255, 0.15);
-            border-radius: 3px;
-        }
-
-        .brand-row {
+        .sidebar-header {
+            padding: 14px 16px;
+            border-bottom: 1px solid var(--border);
             display: flex;
-            justify-content: space-between;
             align-items: center;
-            padding-bottom: 12px;
-            border-bottom: 1px solid var(--border-color);
+            justify-content: space-between;
+            flex-shrink: 0;
         }
 
-        .brand-logo {
-            font-size: 20px;
-            font-weight: 900;
-            background: linear-gradient(90deg, #34d399, #38bdf8);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
+        .brand {
+            font-size: 18px;
+            font-weight: 700;
+            color: #34d399;
             display: flex;
             align-items: center;
             gap: 8px;
         }
 
-        .btn-new-chat {
-            background: rgba(16, 185, 129, 0.15);
-            border: 1px solid var(--primary);
-            color: #6ee7b7;
-            font-size: 12px;
-            font-weight: 600;
-            padding: 6px 12px;
-            border-radius: 8px;
-            cursor: pointer;
-            transition: all 0.2s;
+        .sidebar-body {
+            flex: 1;
+            overflow-y: auto;
+            -webkit-overflow-scrolling: touch;
+            padding: 14px 16px 24px;
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
         }
 
-        .btn-new-chat:hover {
+        .sidebar-footer {
+            display: none;
+            padding: 12px 16px max(12px, env(safe-area-inset-bottom));
+            border-top: 1px solid var(--border);
+            background: var(--bg-sidebar);
+            flex-shrink: 0;
+        }
+
+        .btn-close-drawer-mobile {
+            display: none;
+            background: transparent;
+            border: 1px solid var(--border);
+            color: var(--text);
+            border-radius: 8px;
+            padding: 6px 10px;
+            font-size: 14px;
+            cursor: pointer;
+        }
+
+        .btn-done-mobile {
+            width: 100%;
             background: var(--primary);
             color: #fff;
+            border: none;
+            border-radius: 10px;
+            padding: 12px;
+            font-size: 15px;
+            font-weight: 700;
+            cursor: pointer;
         }
 
         .side-card {
-            background: rgba(15, 23, 42, 0.7);
-            border: 1px solid var(--border-color);
+            background: var(--bg-card);
+            border: 1px solid var(--border);
             border-radius: 12px;
             padding: 12px;
         }
 
-        .side-title {
-            font-size: 13px;
+        .card-title {
+            font-size: 13.5px;
             font-weight: 700;
-            color: #e2e8f0;
-            margin-bottom: 8px;
+            color: var(--text);
+            margin-bottom: 10px;
             display: flex;
             align-items: center;
             justify-content: space-between;
+            gap: 8px;
         }
 
-        .form-row {
-            margin-bottom: 8px;
+        .pill {
+            font-size: 11px;
+            padding: 2px 8px;
+            border-radius: 999px;
+            font-weight: 600;
         }
-        .form-row:last-child {
-            margin-bottom: 0;
-        }
+        .pill-ok { background: rgba(16, 185, 129, 0.18); color: #34d399; }
+        .pill-info { background: rgba(56, 189, 248, 0.16); color: #7dd3fc; }
+
+        .form-row { margin-bottom: 10px; }
+        .form-row:last-child { margin-bottom: 0; }
+
+        .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+        .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
 
         label {
             display: block;
-            font-size: 11px;
-            font-weight: 600;
+            font-size: 11.5px;
             color: var(--text-sub);
             margin-bottom: 4px;
         }
 
-        select, input[type="password"], input[type="text"], input[type="number"] {
+        /* 16px prevents iOS Safari auto-zoom on focus */
+        select, input[type="text"], input[type="number"] {
             width: 100%;
-            padding: 7px 9px;
-            background: rgba(9, 13, 22, 0.9);
-            border: 1px solid var(--border-color);
-            border-radius: 7px;
-            color: #fff;
-            font-size: 12.5px;
+            padding: 8px 10px;
+            background: var(--bg-input);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            color: var(--text);
+            font-size: 14px;
             outline: none;
-            font-family: 'JetBrains Mono', 'Noto Sans TC', sans-serif;
         }
 
         select:focus, input:focus {
@@ -181,338 +220,276 @@ HTML_TEMPLATE = r"""
         }
 
         input.input-alert {
-            border-color: rgba(248, 113, 113, 0.85) !important;
+            border-color: var(--danger) !important;
             color: #fca5a5;
         }
 
-        .input-grid-2 {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 6px;
-        }
-
-        .input-grid-3 {
-            display: grid;
-            grid-template-columns: 1fr 1fr 1fr;
-            gap: 6px;
-        }
-
-        .rule-badges-wrap {
+        .badge-wrap {
             display: flex;
             flex-wrap: wrap;
             gap: 5px;
             margin-top: 8px;
         }
-
-        .rule-badge {
-            font-size: 10.5px;
-            padding: 3px 7px;
-            border-radius: 6px;
-            font-weight: 600;
-        }
-        .rule-badge-danger {
-            background: rgba(239, 68, 68, 0.16);
-            border: 1px solid rgba(248, 113, 113, 0.45);
-            color: #fca5a5;
-        }
-        .rule-badge-safe {
-            background: rgba(16, 185, 129, 0.14);
-            border: 1px solid rgba(52, 211, 153, 0.35);
-            color: #6ee7b7;
-        }
-
-        .api-key-group {
-            display: flex;
-            gap: 6px;
-        }
-
-        .btn-save-key {
-            background: var(--accent);
-            color: #0f172a;
-            border: none;
-            border-radius: 7px;
-            padding: 0 12px;
-            font-size: 12px;
-            font-weight: 700;
-            cursor: pointer;
-            white-space: nowrap;
-        }
-
-        .status-pill {
+        .rule-tag {
             font-size: 11px;
-            padding: 2px 8px;
-            border-radius: 999px;
-            font-family: 'JetBrains Mono', monospace;
-        }
-        .status-online {
-            background: rgba(16, 185, 129, 0.2);
-            color: #34d399;
-            border: 1px solid rgba(16, 185, 129, 0.4);
-        }
-        .status-local {
-            background: rgba(56, 189, 248, 0.15);
-            color: #7dd3fc;
-            border: 1px solid rgba(56, 189, 248, 0.35);
-        }
-
-        .metrics-mini {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 6px;
-            margin-top: 8px;
-        }
-
-        .metric-chip {
-            background: rgba(30, 41, 59, 0.6);
-            padding: 5px 8px;
+            padding: 3px 8px;
             border-radius: 6px;
-            font-size: 11px;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
         }
-
-        .val-danger { color: #f87171; font-weight: 700; font-family: 'JetBrains Mono', monospace; }
-        .val-warning { color: #fbbf24; font-weight: 700; font-family: 'JetBrains Mono', monospace; }
-        .val-safe { color: #34d399; font-weight: 600; font-family: 'JetBrains Mono', monospace; }
+        .rule-tag-red { background: rgba(239, 68, 68, 0.16); color: #fca5a5; }
+        .rule-tag-green { background: rgba(16, 185, 129, 0.14); color: #6ee7b7; }
 
         .allergen-grid {
             display: grid;
             grid-template-columns: 1fr 1fr;
-            gap: 5px;
-            max-height: 155px;
-            overflow-y: auto;
-            padding-right: 2px;
+            gap: 6px;
         }
 
         .allergen-item {
             display: flex;
             align-items: center;
-            gap: 5px;
-            font-size: 11.5px;
-            color: #cbd5e1;
-            background: rgba(30, 41, 59, 0.5);
-            padding: 5px 7px;
-            border-radius: 5px;
+            gap: 6px;
+            font-size: 12.5px;
+            color: #e5e7eb;
+            background: rgba(13, 17, 23, 0.6);
+            padding: 7px 8px;
+            border-radius: 8px;
             cursor: pointer;
             margin: 0;
         }
+        .allergen-item input { accent-color: var(--danger); width: 15px; height: 15px; }
 
-        .allergen-item input {
-            accent-color: var(--danger);
-        }
-
-        .weights-strip {
-            display: flex;
+        .stat-mini-row {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
             gap: 6px;
-            margin-top: 6px;
+            margin-bottom: 8px;
         }
-
-        .weight-box {
-            flex: 1;
-            background: rgba(30, 41, 59, 0.6);
-            border-radius: 6px;
-            padding: 6px;
+        .stat-mini {
+            background: rgba(13, 17, 23, 0.65);
+            border-radius: 8px;
+            padding: 7px 4px;
             text-align: center;
         }
+        .stat-mini .lbl { font-size: 10.5px; color: var(--text-sub); }
+        .stat-mini .val { font-size: 14px; font-weight: 700; color: var(--accent); margin-top: 2px; }
 
-        .weight-box .lbl { font-size: 10px; color: var(--text-sub); }
-        .weight-box .val { font-size: 13px; font-weight: 700; color: var(--accent); font-family: 'JetBrains Mono', monospace; }
+        .btn-primary {
+            width: 100%;
+            background: linear-gradient(135deg, var(--primary), #0284c7);
+            color: #fff;
+            border: none;
+            border-radius: 9px;
+            padding: 10px 12px;
+            font-size: 13px;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        .btn-outline {
+            width: 100%;
+            background: rgba(255, 255, 255, 0.05);
+            color: var(--text);
+            border: 1px solid var(--border);
+            border-radius: 9px;
+            padding: 8px 10px;
+            font-size: 12.5px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .btn-sm {
+            background: rgba(56, 189, 248, 0.16);
+            color: #7dd3fc;
+            border: none;
+            border-radius: 7px;
+            padding: 4px 9px;
+            font-size: 11.5px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        .status-note {
+            font-size: 11.5px;
+            color: #6ee7b7;
+            background: rgba(16, 185, 129, 0.1);
+            border-radius: 7px;
+            padding: 6px 8px;
+            margin-bottom: 8px;
+            line-height: 1.4;
+        }
 
         /* Main Chat Area */
         .main-pane {
             flex: 1;
+            min-width: 0;
             display: flex;
             flex-direction: column;
-            height: 100vh;
-            background: radial-gradient(circle at top right, #131c31 0%, #0b0f19 65%);
+            height: 100dvh;
+            background: var(--bg-main);
         }
 
-        /* Top Telemetry Bar */
         .top-bar {
-            height: 58px;
-            border-bottom: 1px solid var(--border-color);
+            height: 54px;
+            padding: 0 14px;
+            border-bottom: 1px solid var(--border);
+            background: rgba(22, 27, 34, 0.92);
             display: flex;
             align-items: center;
             justify-content: space-between;
-            padding: 0 24px;
-            background: rgba(17, 24, 39, 0.8);
-            backdrop-filter: blur(10px);
+            flex-shrink: 0;
+            gap: 8px;
         }
 
-        .top-stats {
-            display: flex;
-            gap: 20px;
+        .btn-menu {
+            display: none;
             align-items: center;
+            gap: 5px;
+            background: rgba(16, 185, 129, 0.16);
+            border: 1px solid rgba(16, 185, 129, 0.4);
+            color: #6ee7b7;
+            border-radius: 8px;
+            padding: 6px 10px;
+            font-size: 13px;
+            font-weight: 700;
+            cursor: pointer;
+            white-space: nowrap;
         }
 
-        .top-stat-item {
+        .top-title {
+            font-size: 16px;
+            font-weight: 700;
+            color: #34d399;
+            display: none;
+        }
+
+        .summary-bar {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            overflow-x: auto;
+            padding: 8px 14px;
+            border-bottom: 1px solid var(--border);
+            background: rgba(22, 27, 34, 0.5);
+            flex-shrink: 0;
+            scrollbar-width: none;
+        }
+        .summary-bar::-webkit-scrollbar { display: none; }
+
+        .summary-chip {
+            flex-shrink: 0;
+            font-size: 12px;
+            color: #d1d5db;
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: 999px;
+            padding: 4px 10px;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+
+        .btn-new-chat {
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid var(--border);
+            color: var(--text);
             font-size: 12.5px;
-            color: var(--text-sub);
-            display: flex;
-            align-items: center;
-            gap: 6px;
-        }
-
-        .top-stat-item strong {
-            color: #f8fafc;
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 14px;
+            font-weight: 600;
+            padding: 6px 11px;
+            border-radius: 8px;
+            cursor: pointer;
+            white-space: nowrap;
         }
 
         /* Chat Stream */
         .chat-stream {
             flex: 1;
             overflow-y: auto;
-            padding: 24px 10%;
+            -webkit-overflow-scrolling: touch;
+            padding: 18px 16px;
             display: flex;
             flex-direction: column;
-            gap: 20px;
-        }
-
-        @media (max-width: 1100px) {
-            .chat-stream { padding: 20px 24px; }
-            .sidebar { width: 300px; min-width: 300px; }
+            gap: 16px;
+            max-width: 860px;
+            width: 100%;
+            margin: 0 auto;
         }
 
         .msg-row {
             display: flex;
-            gap: 14px;
+            gap: 10px;
             align-items: flex-start;
-            animation: fadeIn 0.25s ease;
         }
-
-        @keyframes fadeIn {
-            from { opacity: 0; transform: translateY(6px); }
-            to { opacity: 1; transform: translateY(0); }
-        }
-
         .msg-row.user {
             flex-direction: row-reverse;
         }
 
         .avatar {
-            width: 36px;
-            height: 36px;
-            border-radius: 10px;
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
             display: flex;
             align-items: center;
             justify-content: center;
-            font-size: 18px;
+            font-size: 16px;
             flex-shrink: 0;
         }
-
-        .avatar.agent {
-            background: linear-gradient(135deg, #10b981, #0284c7);
-            box-shadow: 0 4px 12px rgba(16, 185, 129, 0.3);
-        }
-
-        .avatar.user {
-            background: #334155;
-        }
+        .avatar.agent { background: linear-gradient(135deg, #10b981, #0284c7); }
+        .avatar.user { background: #374151; }
 
         .msg-bubble {
-            max-width: 82%;
-            padding: 16px 20px;
+            max-width: 86%;
+            padding: 12px 15px;
             border-radius: 16px;
             font-size: 14.5px;
-            line-height: 1.65;
+            line-height: 1.6;
+            word-break: break-word;
         }
-
         .msg-row.user .msg-bubble {
-            background: linear-gradient(135deg, #059669, #047857);
+            background: var(--primary-dark);
             color: #fff;
-            border-top-right-radius: 4px;
+            border-bottom-right-radius: 4px;
         }
-
         .msg-row.agent .msg-bubble {
-            background: var(--bg-agent-msg);
-            border: 1px solid var(--border-color);
-            color: var(--text-main);
-            border-top-left-radius: 4px;
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-bottom-left-radius: 4px;
             width: 100%;
         }
 
-        /* Reasoning Trace Accordion */
-        details.trace-box {
-            background: rgba(15, 23, 42, 0.75);
-            border: 1px solid rgba(56, 189, 248, 0.25);
-            border-radius: 10px;
-            padding: 8px 12px;
-            margin-bottom: 14px;
-            font-size: 12px;
-            color: #93c5fd;
-        }
-
-        details.trace-box summary {
-            cursor: pointer;
-            font-weight: 700;
-            user-select: none;
-            outline: none;
-        }
-
-        .trace-step {
-            margin-top: 6px;
-            padding-left: 10px;
-            border-left: 2px solid #38bdf8;
-            color: #cbd5e1;
-            line-height: 1.5;
-        }
-
-        /* Prompt Suggestion Chips */
         .chips-wrap {
             display: flex;
             flex-wrap: wrap;
             gap: 8px;
-            margin-top: 14px;
+            margin-top: 12px;
         }
-
         .prompt-chip {
-            background: rgba(30, 41, 59, 0.9);
-            border: 1px solid rgba(56, 189, 248, 0.3);
-            color: #e2e8f0;
-            padding: 8px 14px;
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid var(--border);
+            color: var(--text);
+            padding: 8px 12px;
             border-radius: 999px;
-            font-size: 12.5px;
+            font-size: 13px;
             cursor: pointer;
-            transition: all 0.2s;
+            text-align: left;
         }
-
-        .prompt-chip:hover {
-            background: rgba(16, 185, 129, 0.2);
+        .prompt-chip:active, .prompt-chip:hover {
             border-color: var(--primary);
-            color: #fff;
-            transform: translateY(-1px);
+            background: rgba(16, 185, 129, 0.16);
         }
 
-        /* Embedded Meal Cards inside Chat Bubble */
+        /* Meal Cards */
         .chat-cards-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-            gap: 12px;
-            margin-top: 16px;
+            grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+            gap: 10px;
+            margin-top: 12px;
         }
 
         .chat-meal-card {
-            background: rgba(15, 23, 42, 0.85);
-            border: 1px solid rgba(255, 255, 255, 0.12);
+            background: rgba(13, 17, 23, 0.85);
+            border: 1px solid var(--border);
             border-radius: 12px;
-            padding: 14px;
+            padding: 12px;
             display: flex;
             flex-direction: column;
             justify-content: space-between;
-            transition: border-color 0.2s;
-        }
-
-        .chat-meal-card:hover {
-            border-color: var(--accent);
-        }
-
-        .card-badge-row {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 6px;
         }
 
         .rank-tag {
@@ -520,72 +497,62 @@ HTML_TEMPLATE = r"""
             font-weight: 700;
             padding: 2px 8px;
             border-radius: 5px;
-            font-family: 'JetBrains Mono', monospace;
-            background: #0284c7;
+            background: var(--primary-dark);
             color: #fff;
         }
-        .rank-1 { background: linear-gradient(135deg, #10b981, #059669); }
-        .rank-2 { background: linear-gradient(135deg, #0284c7, #0369a1); }
-        .rank-3 { background: linear-gradient(135deg, #6366f1, #4f46e5); }
+        .rank-2 { background: #0284c7; }
+        .rank-3 { background: #4f46e5; }
 
         .nutri-mini-grid {
             display: grid;
             grid-template-columns: repeat(4, 1fr);
             gap: 4px;
-            background: rgba(30, 41, 59, 0.6);
-            padding: 8px;
+            background: rgba(255, 255, 255, 0.04);
+            padding: 7px 4px;
             border-radius: 8px;
-            margin: 10px 0;
+            margin: 8px 0;
             text-align: center;
         }
-
         .nutri-mini-grid .n-lbl { font-size: 10px; color: var(--text-sub); }
-        .nutri-mini-grid .n-val { font-size: 12.5px; font-weight: 700; font-family: 'JetBrains Mono', monospace; color: #f8fafc; }
+        .nutri-mini-grid .n-val { font-size: 12px; font-weight: 700; color: var(--text); }
 
         .card-btn-row {
             display: flex;
             gap: 6px;
-            margin-top: 10px;
+            margin-top: 6px;
         }
-
         .card-btn {
             flex: 1;
-            padding: 6px 8px;
-            font-size: 11.5px;
+            padding: 7px 6px;
+            font-size: 12px;
             font-weight: 600;
-            border-radius: 6px;
+            border-radius: 7px;
             cursor: pointer;
-            border: 1px solid transparent;
-            transition: all 0.15s;
+            border: 1px solid var(--border);
+            background: rgba(255, 255, 255, 0.05);
+            color: var(--text);
         }
-        .c-accept { background: rgba(16, 185, 129, 0.2); border-color: var(--primary); color: #6ee7b7; }
-        .c-accept:hover { background: var(--primary); color: #fff; }
-        .c-oily { background: rgba(239, 68, 68, 0.15); border-color: rgba(239, 68, 68, 0.4); color: #fca5a5; }
-        .c-oily:hover { background: var(--danger); color: #fff; }
-        .c-skip { background: rgba(148, 163, 184, 0.15); border-color: rgba(148, 163, 184, 0.3); color: #cbd5e1; }
-        .c-skip:hover { background: #475569; color: #fff; }
+        .c-accept { background: rgba(16, 185, 129, 0.18); border-color: rgba(16, 185, 129, 0.45); color: #6ee7b7; }
 
-        /* Chat Input Dock */
+        /* Bottom Chat Input Dock */
         .input-dock {
-            padding: 16px 10% 20px;
-            background: linear-gradient(180deg, transparent 0%, rgba(11, 15, 25, 0.95) 30%);
-        }
-
-        @media (max-width: 1100px) {
-            .input-dock { padding: 12px 24px 16px; }
+            padding: 10px 14px max(12px, env(safe-area-inset-bottom));
+            background: var(--bg-main);
+            border-top: 1px solid var(--border);
+            flex-shrink: 0;
         }
 
         .input-box-wrapper {
-            background: rgba(30, 41, 59, 0.9);
-            border: 1px solid rgba(255, 255, 255, 0.18);
-            border-radius: 14px;
-            padding: 10px 14px;
+            max-width: 860px;
+            margin: 0 auto;
+            background: var(--bg-card);
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            border-radius: 22px;
+            padding: 6px 8px 6px 14px;
             display: flex;
             align-items: center;
-            gap: 10px;
-            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+            gap: 8px;
         }
-
         .input-box-wrapper:focus-within {
             border-color: var(--primary);
         }
@@ -594,380 +561,342 @@ HTML_TEMPLATE = r"""
             flex: 1;
             background: transparent;
             border: none;
-            color: #fff;
-            font-size: 14.5px;
+            color: var(--text);
+            font-size: 16px;
             resize: none;
             outline: none;
-            max-height: 110px;
-            line-height: 1.5;
+            max-height: 100px;
+            line-height: 1.4;
+            padding: 4px 0;
         }
 
         .btn-send {
-            background: linear-gradient(135deg, var(--primary), var(--primary-hover));
+            background: var(--primary);
             color: #fff;
             border: none;
-            width: 40px;
-            height: 40px;
-            border-radius: 10px;
+            width: 38px;
+            height: 38px;
+            border-radius: 50%;
             font-size: 16px;
             cursor: pointer;
             display: flex;
             align-items: center;
             justify-content: center;
             flex-shrink: 0;
-            transition: transform 0.15s;
-        }
-
-        .btn-send:hover {
-            transform: scale(1.05);
         }
 
         .disclaimer-foot {
             text-align: center;
-            font-size: 11px;
+            font-size: 10.5px;
             color: var(--text-sub);
-            margin-top: 8px;
+            margin-top: 6px;
         }
 
-        .md-content h3 {
-            font-size: 15px;
-            color: #6ee7b7;
-            margin: 12px 0 6px;
-        }
-        .md-content ul {
-            padding-left: 20px;
-            margin: 6px 0;
-        }
-        .md-content li {
-            margin-bottom: 4px;
-        }
-        .md-content code {
-            background: rgba(15, 23, 42, 0.8);
-            padding: 2px 6px;
-            border-radius: 4px;
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 12.5px;
-            color: #38bdf8;
+        .md-content h3 { font-size: 15px; color: #6ee7b7; margin: 10px 0 4px; }
+        .md-content ul { padding-left: 18px; margin: 4px 0; }
+        .md-content li { margin-bottom: 3px; }
+        .md-content code { background: rgba(255,255,255,0.08); padding: 1px 5px; border-radius: 4px; font-size: 13px; color: #7dd3fc; }
+
+        /* Mobile Responsive Drawer (< 900px) */
+        @media (max-width: 900px) {
+            .sidebar {
+                position: fixed;
+                top: 0;
+                left: 0;
+                width: min(88vw, 350px);
+                min-width: 0;
+                transform: translateX(-105%);
+                transition: transform 0.25s ease;
+                box-shadow: 6px 0 24px rgba(0, 0, 0, 0.5);
+            }
+            .sidebar.open {
+                transform: translateX(0);
+            }
+            .btn-close-drawer-mobile, .sidebar-footer, .btn-menu, .top-title {
+                display: inline-flex;
+            }
+            .sidebar-footer {
+                display: block;
+            }
+            .msg-bubble {
+                max-width: 92%;
+                font-size: 14.5px;
+            }
+            .chat-stream {
+                padding: 14px 12px;
+            }
+            .chat-cards-grid {
+                grid-template-columns: 1fr;
+            }
+            select, input[type="text"], input[type="number"] {
+                font-size: 16px;
+            }
         }
     </style>
 </head>
 <body>
-    <!-- Left Sidebar: Profile, TFDA-11 Allergens, Wearable IoT, Gemini API Settings -->
-    <aside class="sidebar">
-        <div class="brand-row">
-            <div class="brand-logo">
-                <span>🥗 NutriAgent</span>
-            </div>
-            <button class="btn-new-chat" onclick="resetConversation()">＋ 新對話</button>
-        </div>
+    <div class="app-shell">
+        <div id="drawerBackdrop" class="drawer-backdrop" onclick="closeDrawer()"></div>
 
-        <!-- Gemini API Engine Status (API Key auto-loaded & hidden from UI) -->
-        <div class="side-card">
-            <div class="side-title">
-                <span>✨ Gemini AI 引擎</span>
-                <span id="geminiStatusBadge" class="status-pill {{ 'status-online' if gemini_configured else 'status-local' }}">
-                    {{ '🟢 Gemini 已自動連線' if gemini_configured else '⚡ 內建接地引擎' }}
-                </span>
-            </div>
-            <div class="form-row">
-                <label>推論模型選擇（API Key 已由後端 `.env` 安全隱藏載入）</label>
-                <select id="geminiModel" onchange="saveModelConfig()">
-                    <option value="gemini-3.5-flash-lite" {{ 'selected' if gemini_model == 'gemini-3.5-flash-lite' else '' }}>gemini-3.5-flash-lite (推薦・極速 1s)</option>
-                    <option value="gemini-flash-lite-latest" {{ 'selected' if gemini_model == 'gemini-flash-lite-latest' else '' }}>gemini-flash-lite-latest (最新輕量)</option>
-                    <option value="gemini-3.8-flash" {{ 'selected' if gemini_model == 'gemini-3.8-flash' else '' }}>gemini-3.8-flash (最新標準 Flash)</option>
-                    <option value="gemini-3-flash-preview" {{ 'selected' if gemini_model == 'gemini-3-flash-preview' else '' }}>gemini-3-flash-preview</option>
-                </select>
-            </div>
-        </div>
-
-        <!-- User Health & Checkup Input Form (Customizable by User) -->
-        <div class="side-card">
-            <div class="side-title">
-                <span>👤 個人資料與健檢數值輸入</span>
-                <span id="liveBmiBadge" class="status-pill status-local">BMI 22.5</span>
-            </div>
-            <div class="form-row input-grid-2">
-                <div>
-                    <label>稱呼（選填）</label>
-                    <input type="text" id="inpName" placeholder="例如：小明">
-                </div>
-                <div>
-                    <label>性別</label>
-                    <select id="inpGender" onchange="updateClinicalRuleBadges()">
-                        <option value="male" selected>男性</option>
-                        <option value="female">女性</option>
-                    </select>
-                </div>
-            </div>
-            <div class="form-row input-grid-3">
-                <div>
-                    <label>年齡 (歲)</label>
-                    <input type="number" id="inpAge" value="28" min="10" max="110" oninput="updateClinicalRuleBadges()">
-                </div>
-                <div>
-                    <label>身高 (cm)</label>
-                    <input type="number" id="inpHeight" value="170" min="100" max="230" oninput="updateClinicalRuleBadges()">
-                </div>
-                <div>
-                    <label>體重 (kg)</label>
-                    <input type="number" id="inpWeight" value="65" min="30" max="220" step="0.5" oninput="updateClinicalRuleBadges()">
-                </div>
-            </div>
-            <div style="font-size: 11px; color: var(--accent); font-weight: 700; margin: 8px 0 5px;">
-                🩺 健檢指標（超過門檻自動啟動臨床硬閘門）
-            </div>
-            <div class="form-row input-grid-2">
-                <div>
-                    <label>收縮壓 SBP (≥130)</label>
-                    <input type="number" id="inpSbp" value="120" min="70" max="240" oninput="updateClinicalRuleBadges()">
-                </div>
-                <div>
-                    <label>舒張壓 DBP (≥85)</label>
-                    <input type="number" id="inpDbp" value="78" min="40" max="150" oninput="updateClinicalRuleBadges()">
-                </div>
-            </div>
-            <div class="form-row input-grid-2">
-                <div>
-                    <label>空腹血糖 (≥100)</label>
-                    <input type="number" id="inpGlucose" value="92" min="50" max="400" oninput="updateClinicalRuleBadges()">
-                </div>
-                <div>
-                    <label>血尿酸 UA (≥7.0)</label>
-                    <input type="number" id="inpUric" value="5.5" min="1" max="20" step="0.1" oninput="updateClinicalRuleBadges()">
-                </div>
-            </div>
-            <div class="form-row input-grid-2">
-                <div>
-                    <label>LDL 膽固醇 (≥130)</label>
-                    <input type="number" id="inpLdl" value="110" min="30" max="350" oninput="updateClinicalRuleBadges()">
-                </div>
-                <div>
-                    <label>腎功能 eGFR (&lt;60)</label>
-                    <input type="number" id="inpEgfr" value="95" min="5" max="150" oninput="updateClinicalRuleBadges()">
-                </div>
-            </div>
-            <div id="activeRuleBadges" class="rule-badges-wrap"></div>
-        </div>
-
-        <!-- TFDA 11 Mandatory Allergens -->
-        <div class="side-card">
-            <div class="side-title">
-                <span>🛡️ TFDA 11 類強制過敏原閘門</span>
-                <span style="font-size: 10px; color: #f87171;">AVR = 0%</span>
-            </div>
-            <div class="allergen-grid">
-                <label class="allergen-item"><input type="checkbox" value="seafood" id="allg_seafood"> 🦐 海鮮綜合</label>
-                <label class="allergen-item"><input type="checkbox" value="crustacean" id="allg_crustacean"> 🦀 甲殼類</label>
-                <label class="allergen-item"><input type="checkbox" value="fish" id="allg_fish"> 🐟 魚類</label>
-                <label class="allergen-item"><input type="checkbox" value="peanuts" id="allg_peanuts"> 🥜 花生</label>
-                <label class="allergen-item"><input type="checkbox" value="tree_nuts" id="allg_tree_nuts"> 🌰 堅果類</label>
-                <label class="allergen-item"><input type="checkbox" value="gluten" id="allg_gluten"> 🌾 含麩質穀物</label>
-                <label class="allergen-item"><input type="checkbox" value="dairy" id="allg_dairy"> 🥛 牛奶/羊奶</label>
-                <label class="allergen-item"><input type="checkbox" value="egg" id="allg_egg"> 🥚 蛋類</label>
-                <label class="allergen-item"><input type="checkbox" value="soy" id="allg_soy"> 🫘 大豆/黃豆</label>
-                <label class="allergen-item"><input type="checkbox" value="sesame" id="allg_sesame"> 🌿 芝麻</label>
-                <label class="allergen-item"><input type="checkbox" value="mango" id="allg_mango"> 🥭 芒果</label>
-                <label class="allergen-item"><input type="checkbox" value="sulfites" id="allg_sulfites"> 🧪 亞硫酸鹽</label>
-            </div>
-        </div>
-
-        <!-- User-Friendly Wearable Sync Card (Screenshot AI OCR + 3s Watch Input + Collapsible OAuth/Webhook) -->
-        <div class="side-card">
-            <div class="side-title">
-                <span>⌚ 今日穿戴活動自動判斷</span>
-                <span id="fitStatusBadge" class="status-pill {{ 'status-online' if fit_connected else 'status-local' }}">
-                    {{ '🟢 已同步活動' if fit_connected else '⚪ 尚未同步' }}
-                </span>
-            </div>
-            <div class="weights-strip" style="margin-top: 2px;">
-                <div class="weight-box">
-                    <div class="lbl">今日步數</div>
-                    <div class="val" id="fitSteps">--</div>
-                </div>
-                <div class="weight-box">
-                    <div class="lbl">活動熱量</div>
-                    <div class="val" id="fitKcal">--</div>
-                </div>
-                <div class="weight-box">
-                    <div class="lbl">平均心率</div>
-                    <div class="val" id="fitHr">--</div>
-                </div>
-            </div>
-            <div id="fitAutoLevelBadge" style="margin-top: 8px; font-size: 11.5px; color: #6ee7b7; background: rgba(16,185,129,0.12); border: 1px solid rgba(16,185,129,0.3); border-radius: 6px; padding: 5px 8px;">
-                ⏳ 正在載入今日活動狀態...
+        <!-- Settings Sidebar / Mobile Drawer -->
+        <aside id="settingsSidebar" class="sidebar">
+            <div class="sidebar-header">
+                <div class="brand">🥗 NutriAgent</div>
+                <button class="btn-close-drawer-mobile" onclick="closeDrawer()">✕</button>
             </div>
 
-            <!-- Way 1: Easiest for Normal Users - Upload Any Health App Screenshot -->
-            <div style="margin-top: 8px;">
-                <input type="file" id="wearableScreenshotInput" accept="image/*" style="display: none;" onchange="uploadWearableScreenshot(event)">
-                <button class="btn-save-key" style="width: 100%; padding: 8px; font-size: 12px; background: linear-gradient(135deg, #10b981, #0284c7); color: #fff;" onclick="document.getElementById('wearableScreenshotInput').click()">
-                    📸 上傳健康 App / 手錶截圖（AI 自動讀數）
-                </button>
-                <div style="font-size: 10.5px; color: var(--text-sub); margin-top: 3px; text-align: center;">
-                    支援 Apple 健康、Google Fit、Garmin、小米、Samsung、Fitbit 任何截圖
+            <div class="sidebar-body">
+                <!-- 1. Basic & Health Checkup Inputs -->
+                <div class="side-card">
+                    <div class="card-title">
+                        <span>👤 基本資料與健檢數值</span>
+                        <span id="liveBmiBadge" class="pill pill-info">BMI 22.5</span>
+                    </div>
+                    <div class="form-row grid-2">
+                        <div>
+                            <label>稱呼</label>
+                            <input type="text" id="inpName" placeholder="選填">
+                        </div>
+                        <div>
+                            <label>性別</label>
+                            <select id="inpGender" onchange="updateClinicalRuleBadges()">
+                                <option value="male" selected>男性</option>
+                                <option value="female">女性</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="form-row grid-3">
+                        <div>
+                            <label>年齡</label>
+                            <input type="number" id="inpAge" value="28" min="10" max="110" oninput="updateClinicalRuleBadges()">
+                        </div>
+                        <div>
+                            <label>身高 cm</label>
+                            <input type="number" id="inpHeight" value="170" min="100" max="230" oninput="updateClinicalRuleBadges()">
+                        </div>
+                        <div>
+                            <label>體重 kg</label>
+                            <input type="number" id="inpWeight" value="65" min="30" max="220" step="0.5" oninput="updateClinicalRuleBadges()">
+                        </div>
+                    </div>
+                    <div class="form-row grid-2">
+                        <div>
+                            <label>收縮壓 (mmHg)</label>
+                            <input type="number" id="inpSbp" value="120" min="70" max="240" oninput="updateClinicalRuleBadges()">
+                        </div>
+                        <div>
+                            <label>舒張壓 (mmHg)</label>
+                            <input type="number" id="inpDbp" value="78" min="40" max="150" oninput="updateClinicalRuleBadges()">
+                        </div>
+                    </div>
+                    <div class="form-row grid-2">
+                        <div>
+                            <label>空腹血糖</label>
+                            <input type="number" id="inpGlucose" value="92" min="50" max="400" oninput="updateClinicalRuleBadges()">
+                        </div>
+                        <div>
+                            <label>血尿酸</label>
+                            <input type="number" id="inpUric" value="5.5" min="1" max="20" step="0.1" oninput="updateClinicalRuleBadges()">
+                        </div>
+                    </div>
+                    <div class="form-row grid-2">
+                        <div>
+                            <label>LDL 膽固醇</label>
+                            <input type="number" id="inpLdl" value="110" min="30" max="350" oninput="updateClinicalRuleBadges()">
+                        </div>
+                        <div>
+                            <label>腎功能 eGFR</label>
+                            <input type="number" id="inpEgfr" value="95" min="5" max="150" oninput="updateClinicalRuleBadges()">
+                        </div>
+                    </div>
+                    <div id="activeRuleBadges" class="badge-wrap"></div>
                 </div>
-            </div>
 
-            <!-- Way 2: 3-Second Watch Number Quick Input -->
-            <div class="form-row input-grid-3" style="margin-top: 8px;">
-                <div>
-                    <label>今日步數</label>
-                    <input type="number" id="inpManualSteps" placeholder="如 8500" min="0" max="100000">
-                </div>
-                <div>
-                    <label>熱量(選填)</label>
-                    <input type="number" id="inpManualKcal" placeholder="自動算" min="0" max="5000">
-                </div>
-                <div>
-                    <label>心率(選填)</label>
-                    <input type="number" id="inpManualHr" placeholder="76" min="40" max="220">
-                </div>
-            </div>
-            <button class="btn-new-chat" style="width: 100%; margin-top: 6px; padding: 6px; font-size: 11.5px;" onclick="applyManualWearable()">
-                ✔️ 套用手錶數據並自動判斷活動等級
-            </button>
-
-            <!-- Way 3: Advanced OAuth / Webhook collapsed so normal users aren't confused -->
-            <details style="margin-top: 8px; background: rgba(15,23,42,0.55); border: 1px solid var(--border-color); border-radius: 8px; padding: 6px 8px;">
-                <summary style="font-size: 11px; color: var(--text-sub); cursor: pointer; user-select: none;">
-                    ⚙️ 進階：雲端平台自動連動 (Fit / Fitbit / Strava / Oura / 捷徑)
-                </summary>
-                <div class="form-row" style="margin-top: 8px;">
-                    <label>選擇進階串接平台</label>
-                    <select id="wearableProvider" onchange="onProviderChange()">
-                        <option value="google_fit" {{ 'selected' if active_provider == 'google_fit' else '' }}>🏃 Google Fit (OAuth / API)</option>
-                        <option value="apple_health" {{ 'selected' if active_provider == 'apple_health' else '' }}>🍎 Apple Health (iOS 捷徑 Webhook)</option>
-                        <option value="health_connect" {{ 'selected' if active_provider == 'health_connect' else '' }}>🤖 Android Health Connect (Webhook)</option>
-                        <option value="fitbit" {{ 'selected' if active_provider == 'fitbit' else '' }}>⌚ Fitbit (Web API)</option>
-                        <option value="strava" {{ 'selected' if active_provider == 'strava' else '' }}>🚴 Strava (API v3)</option>
-                        <option value="oura" {{ 'selected' if active_provider == 'oura' else '' }}>💍 Oura Ring (Cloud API v2)</option>
-                    </select>
-                </div>
-                <div style="display: flex; gap: 6px; margin-top: 6px;">
-                    <button id="btnConnectWearable" class="btn-save-key" style="flex: 1; padding: 5px 8px; font-size: 11px;" onclick="connectWearable()">🔗 連結 Google Fit</button>
-                    <button class="btn-new-chat" style="padding: 5px 9px; font-size: 11px;" onclick="syncWearable()">🔄 同步</button>
-                </div>
-                <div id="fitTokenBox" style="display: none; margin-top: 6px;">
-                    <label id="fitTokenLabel">開發者 OAuth Access Token</label>
-                    <div class="api-key-group">
-                        <input type="password" id="inpFitToken" placeholder="Access Token...">
-                        <button class="btn-save-key" onclick="syncWearableWithToken()">連線</button>
+                <!-- 2. Allergens -->
+                <div class="side-card">
+                    <div class="card-title"><span>🚫 過敏或不吃的食材</span></div>
+                    <div class="allergen-grid">
+                        <label class="allergen-item"><input type="checkbox" value="seafood" id="allg_seafood"> 海鮮</label>
+                        <label class="allergen-item"><input type="checkbox" value="crustacean" id="allg_crustacean"> 蝦 / 蟹</label>
+                        <label class="allergen-item"><input type="checkbox" value="fish" id="allg_fish"> 魚類</label>
+                        <label class="allergen-item"><input type="checkbox" value="peanuts" id="allg_peanuts"> 花生</label>
+                        <label class="allergen-item"><input type="checkbox" value="tree_nuts" id="allg_tree_nuts"> 堅果</label>
+                        <label class="allergen-item"><input type="checkbox" value="gluten" id="allg_gluten"> 小麥 / 麩質</label>
+                        <label class="allergen-item"><input type="checkbox" value="dairy" id="allg_dairy"> 牛奶 / 奶製品</label>
+                        <label class="allergen-item"><input type="checkbox" value="egg" id="allg_egg"> 蛋類</label>
+                        <label class="allergen-item"><input type="checkbox" value="soy" id="allg_soy"> 大豆 / 黃豆</label>
+                        <label class="allergen-item"><input type="checkbox" value="sesame" id="allg_sesame"> 芝麻</label>
+                        <label class="allergen-item"><input type="checkbox" value="mango" id="allg_mango"> 芒果</label>
+                        <label class="allergen-item"><input type="checkbox" value="sulfites" id="allg_sulfites"> 亞硫酸鹽</label>
                     </div>
                 </div>
-                <div id="deviceWebhookBox" style="display: none; margin-top: 6px; font-size: 10.5px; color: #cbd5e1; line-height: 1.5;">
-                    <div style="word-break: break-all; font-family: 'JetBrains Mono', monospace; color: #a7f3d0; background: #090d16; padding: 4px 6px; border-radius: 4px;" id="webhookUrlText"></div>
-                    <button class="btn-new-chat" style="width: 100%; margin-top: 5px; padding: 4px;" onclick="copyWebhookSnippet()">📋 複製 Webhook 網址</button>
-                </div>
-            </details>
-        </div>
 
-        <!-- GPS Location, Search Distance & Transport Mode -->
-        <div class="side-card">
-            <div class="side-title">
-                <span>📍 GPS 定位與交通設定</span>
-                <button class="btn-save-key" style="padding: 3px 8px; font-size: 11px;" onclick="detectUserGPS()">📍 重新抓 GPS</button>
-            </div>
-            <div class="form-row input-grid-2">
-                <div>
-                    <label>交通方式</label>
-                    <select id="transportMode" onchange="onTransportChange()">
-                        <option value="walking" selected>🚶 步行</option>
-                        <option value="ubike">🚲 騎車 / YouBike</option>
-                        <option value="scooter">🛵 機車</option>
-                        <option value="driving">🚗 開車</option>
-                    </select>
-                </div>
-                <div>
-                    <label>搜尋距離範圍</label>
-                    <select id="radiusKm">
-                        <option value="0.5">0.5 km 內</option>
-                        <option value="1.2" selected>1.2 km 內</option>
-                        <option value="2.5">2.5 km 內</option>
-                        <option value="5.0">5.0 km 內</option>
-                        <option value="10.0">10.0 km 內</option>
-                    </select>
-                </div>
-            </div>
-            <div class="form-row">
-                <label>用餐時段</label>
-                <select id="mealType">
-                    <option value="breakfast">早餐 (25% 配額)</option>
-                    <option value="lunch" selected>午餐 (40% 配額)</option>
-                    <option value="dinner">晚餐 (35% 配額)</option>
-                </select>
-            </div>
-            <div class="form-row input-grid-2">
-                <div>
-                    <label>GPS 緯度 (Lat)</label>
-                    <input type="number" id="inpLat" value="25.0135" step="0.0001" min="-90" max="90" readonly>
-                </div>
-                <div>
-                    <label>GPS 經度 (Lon)</label>
-                    <input type="number" id="inpLon" value="121.5342" step="0.0001" min="-180" max="180" readonly>
-                </div>
-            </div>
-            <div id="locStatusMsg" style="font-size: 11px; color: var(--text-sub); margin-top: 4px;">
-                ⏳ 正在自動取得裝置 GPS 定位...
-            </div>
-        </div>
-    </aside>
-
-    <!-- Main ChatGPT-style Conversational Pane -->
-    <main class="main-pane">
-        <!-- Top Status Bar -->
-        <div class="top-bar">
-            <div class="top-stats">
-                <div class="top-stat-item">🔥 動態 TDEE: <strong id="statTDEE">-- kcal</strong></div>
-                <div class="top-stat-item">🎯 當餐預算: <strong id="statBudget">-- kcal</strong></div>
-                <div class="top-stat-item">✅ 安全候選池: <strong id="statSafe" style="color: #34d399;">-- 道</strong></div>
-                <div class="top-stat-item">🚫 臨床/過敏剔除: <strong id="statRejected" style="color: #f87171;">-- 道</strong></div>
-            </div>
-            <div style="font-size: 12px; color: var(--text-sub);">
-                CVR = 0.0% ｜ AVR = 0.0% (Deterministic Gate)
-            </div>
-        </div>
-
-        <!-- Scrollable Conversation Stream -->
-        <div class="chat-stream" id="chatStream">
-            <!-- Initial Agent Welcome Message -->
-            <div class="msg-row agent">
-                <div class="avatar agent">🥗</div>
-                <div class="msg-bubble">
-                    <div style="font-weight: 700; color: #34d399; margin-bottom: 6px;">
-                        NutriAgent 臨床外食決策代理人
+                <!-- 3. Today's Activity (Screenshot OCR + Quick Watch Input + Direct OAuth if configured) -->
+                <div class="side-card">
+                    <div class="card-title">
+                        <span>⌚ 今日運動量</span>
+                        <span id="fitStatusBadge" class="pill {{ 'pill-ok' if fit_connected else 'pill-info' }}">
+                            {{ '已同步' if fit_connected else '未同步' }}
+                        </span>
                     </div>
-                    <p>您好！我是結合 <strong>穿戴式 IoT 動態代謝</strong>、<strong>臨床營養硬約束閘門 (2025 AHA/ACC 高血壓、ADA 2026 糖尿病、2020 ACR 痛風、TFDA 11 類過敏原)</strong> 與 <strong>Google Gemini API</strong> 的對談式外食決策 Agent。</p>
-                    <p style="margin-top: 8px; color: #cbd5e1; font-size: 13.5px;">
-                        您可以直接在下方用自然語言告訴我您現在想吃什麼、在哪裡、或是詢問某道餐點能不能吃，也可以直接點擊下方快捷提問開始對話：
-                    </p>
-                    <div class="chips-wrap">
-                        <button class="prompt-chip" onclick="sendQuickPrompt('中午在公館附近，幫我根據健檢報告與今日步數推薦適合的午餐！')">🍱 推薦公館附近適合我健檢狀況的午餐</button>
-                        <button class="prompt-chip" onclick="sendQuickPrompt('我今天剛高強度運動完消耗很多熱量，想吃高蛋白且不油膩的餐點')">🏋️ 剛運動完想補充高蛋白餐點</button>
-                        <button class="prompt-chip" onclick="sendQuickPrompt('為什麼我不能吃酥炸大排骨便當或老先覺麻辣鍋？可以幫我分析原因嗎？')">🚫 為什麼我不能吃炸排骨便當或麻辣鍋？</button>
-                        <button class="prompt-chip" onclick="sendQuickPrompt('現在趕時間，附近 7-11 或全家便利商店有什麼符合我健康限制的鮮食？')">🏪 推薦附近 7-11 / 全家超商合規鮮食</button>
-                        <button class="prompt-chip" onclick="sendQuickPrompt('我覺得上一餐太油太重鹹了，請幫我調高清淡偏好並重新推薦！')">🥗 覺得太油了，幫我換清淡一點的選擇</button>
+                    <div class="stat-mini-row">
+                        <div class="stat-mini"><div class="lbl">步數</div><div class="val" id="fitSteps">--</div></div>
+                        <div class="stat-mini"><div class="lbl">活動大卡</div><div class="val" id="fitKcal">--</div></div>
+                        <div class="stat-mini"><div class="lbl">心率</div><div class="val" id="fitHr">--</div></div>
+                    </div>
+                    <div id="fitAutoLevelBadge" class="status-note">上傳運動 App 截圖或輸入步數即可自動計算</div>
+
+                    <input type="file" id="wearableScreenshotInput" accept="image/*" style="display: none;" onchange="uploadWearableScreenshot(event)">
+                    <button class="btn-primary" onclick="document.getElementById('wearableScreenshotInput').click()">
+                        📸 上傳小米 / Fit / 健康 App 截圖
+                    </button>
+
+                    <div class="form-row grid-3" style="margin-top: 10px;">
+                        <div>
+                            <label>今日步數</label>
+                            <input type="number" id="inpManualSteps" placeholder="如 8500" min="0" max="100000">
+                        </div>
+                        <div>
+                            <label>熱量(選填)</label>
+                            <input type="number" id="inpManualKcal" placeholder="自動" min="0" max="5000">
+                        </div>
+                        <div>
+                            <label>心率(選填)</label>
+                            <input type="number" id="inpManualHr" placeholder="選填" min="40" max="220">
+                        </div>
+                    </div>
+                    <button class="btn-outline" onclick="applyManualWearable()">✔️ 套用今日運動量</button>
+
+                    {% if any_oauth_enabled %}
+                    <div style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px;">
+                        {% if provider_oauth_map.google_fit %}
+                        <button class="btn-outline" style="flex: 1;" onclick="window.location.href='/auth/wearable/google_fit'">🔗 Google Fit 授權</button>
+                        {% endif %}
+                        {% if provider_oauth_map.fitbit %}
+                        <button class="btn-outline" style="flex: 1;" onclick="window.location.href='/auth/wearable/fitbit'">🔗 Fitbit 授權</button>
+                        {% endif %}
+                        {% if provider_oauth_map.strava %}
+                        <button class="btn-outline" style="flex: 1;" onclick="window.location.href='/auth/wearable/strava'">🔗 Strava 授權</button>
+                        {% endif %}
+                    </div>
+                    {% endif %}
+                </div>
+
+                <!-- 4. GPS, Transport & Distance -->
+                <div class="side-card">
+                    <div class="card-title">
+                        <span>📍 位置與交通</span>
+                        <button class="btn-sm" onclick="detectUserGPS()">📍 重新定位</button>
+                    </div>
+                    <div class="form-row grid-2">
+                        <div>
+                            <label>交通方式</label>
+                            <select id="transportMode" onchange="onTransportChange()">
+                                <option value="walking" selected>🚶 步行</option>
+                                <option value="ubike">🚲 騎車</option>
+                                <option value="scooter">🛵 機車</option>
+                                <option value="driving">🚗 開車</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label>搜尋距離</label>
+                            <select id="radiusKm" onchange="refreshSummaryBar()">
+                                <option value="0.5">0.5 km</option>
+                                <option value="1.2" selected>1.2 km</option>
+                                <option value="2.5">2.5 km</option>
+                                <option value="5.0">5 km</option>
+                                <option value="10.0">10 km</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="form-row">
+                        <label>餐次</label>
+                        <select id="mealType">
+                            <option value="breakfast">早餐</option>
+                            <option value="lunch" selected>午餐</option>
+                            <option value="dinner">晚餐</option>
+                        </select>
+                    </div>
+                    <input type="hidden" id="inpLat" value="25.0135">
+                    <input type="hidden" id="inpLon" value="121.5342">
+                    <div id="locStatusMsg" style="font-size: 11.5px; color: var(--text-sub);">⏳ 定位中...</div>
+                </div>
+            </div>
+
+            <div class="sidebar-footer">
+                <button class="btn-done-mobile" onclick="closeDrawer()">✔️ 完成，開始對話</button>
+            </div>
+        </aside>
+
+        <!-- Main Chat Interface -->
+        <main class="main-pane">
+            <header class="top-bar">
+                <button class="btn-menu" onclick="openDrawer()">⚙️ 個人設定</button>
+                <div class="top-title">🥗 NutriAgent</div>
+                <button class="btn-new-chat" onclick="resetConversation()">＋ 新對話</button>
+            </header>
+
+            <!-- Compact clickable status chips -->
+            <div class="summary-bar" onclick="openDrawer()">
+                <div class="summary-chip" id="chipBudget">🎯 建議熱量：--</div>
+                <div class="summary-chip" id="chipSteps">👟 步數：--</div>
+                <div class="summary-chip" id="chipTransport">🚶 步行 · 1.2 km</div>
+            </div>
+
+            <!-- Conversation Stream -->
+            <div class="chat-stream" id="chatStream">
+                <div class="msg-row agent">
+                    <div class="avatar agent">🥗</div>
+                    <div class="msg-bubble">
+                        <p>嗨！想吃什麼直接告訴我，我會依你的健康數值、過敏食材和目前位置，幫你挑出附近最安心的餐點 👇</p>
+                        <div class="chips-wrap">
+                            <button class="prompt-chip" onclick="sendQuickPrompt('幫我推薦附近適合我的午餐')">🍱 推薦附近午餐</button>
+                            <button class="prompt-chip" onclick="sendQuickPrompt('我想吃低碳水、低油的高蛋白餐點')">🥗 低碳低油高蛋白</button>
+                            <button class="prompt-chip" onclick="sendQuickPrompt('趕時間，附近超商有什麼適合我吃的？')">🏪 附近超商推薦</button>
+                        </div>
                     </div>
                 </div>
             </div>
-        </div>
 
-        <!-- Bottom ChatGPT Input Bar -->
-        <div class="input-dock">
-            <div class="input-box-wrapper">
-                <textarea id="chatInput" rows="1" placeholder="像跟 ChatGPT 聊天一樣輸入需求（例如：晚餐在公館想吃清淡一點的高蛋白便當，我不吃花生）..." onkeydown="handleKeyDown(event)"></textarea>
-                <button class="btn-send" onclick="sendChatMessage()" title="送出訊息">➤</button>
+            <!-- Sticky Bottom Chat Input -->
+            <div class="input-dock">
+                <div class="input-box-wrapper">
+                    <textarea id="chatInput" rows="1" placeholder="輸入你想吃什麼（例如：低碳低油、清淡便當）..." onkeydown="handleKeyDown(event)"></textarea>
+                    <button class="btn-send" onclick="sendChatMessage()" aria-label="送出">➤</button>
+                </div>
+                <div class="disclaimer-foot">僅供日常外食參考，不取代醫師或營養師診斷</div>
             </div>
-            <div class="disclaimer-foot">
-                NutriAgent 提供一般外食營養決策輔助，非醫療器材亦不取代醫師或臨床營養師診斷。所有推薦均經過確定性臨床硬閘門與資料庫數值一致性驗證。
-            </div>
-        </div>
-    </main>
+        </main>
+    </div>
 
     <script>
         const ALLERGEN_KEYS = [
             "seafood", "crustacean", "fish", "peanuts", "tree_nuts",
             "gluten", "dairy", "egg", "soy", "sesame", "mango", "sulfites"
         ];
+        let latestFitTelemetry = null;
+
+        function openDrawer() {
+            if (window.innerWidth <= 900) {
+                document.getElementById("settingsSidebar").classList.add("open");
+                document.getElementById("drawerBackdrop").classList.add("open");
+            }
+        }
+
+        function closeDrawer() {
+            document.getElementById("settingsSidebar").classList.remove("open");
+            document.getElementById("drawerBackdrop").classList.remove("open");
+            refreshSummaryBar();
+        }
+
+        function getCheckedAllergens() {
+            const checked = [];
+            ALLERGEN_KEYS.forEach(k => {
+                const el = document.getElementById("allg_" + k);
+                if (el && el.checked) checked.push(k);
+            });
+            return checked;
+        }
 
         function getCustomProfile() {
             const name = (document.getElementById("inpName").value || "").trim() || "使用者";
@@ -985,11 +914,7 @@ HTML_TEMPLATE = r"""
 
             return {
                 profile_id: "CUSTOM_USER",
-                name: name,
-                gender: gender,
-                age: age,
-                height_cm: height_cm,
-                weight_kg: weight_kg,
+                name, gender, age, height_cm, weight_kg,
                 allergens: getCheckedAllergens(),
                 metrics: {
                     blood_pressure_systolic: sbp,
@@ -998,18 +923,14 @@ HTML_TEMPLATE = r"""
                     uric_acid_mg_dl: ua,
                     ldl_c_mg_dl: ldl,
                     egfr_ml_min: egfr,
-                    bmi: bmi
+                    bmi
                 }
             };
         }
 
         function updateClinicalRuleBadges() {
-            const p = getCustomProfile();
-            const m = p.metrics;
-
+            const m = getCustomProfile().metrics;
             document.getElementById("liveBmiBadge").innerText = `BMI ${m.bmi}`;
-
-            // Highlight threshold-exceeding input boxes
             document.getElementById("inpSbp").classList.toggle("input-alert", m.blood_pressure_systolic >= 130);
             document.getElementById("inpDbp").classList.toggle("input-alert", m.blood_pressure_diastolic >= 85);
             document.getElementById("inpGlucose").classList.toggle("input-alert", m.fasting_glucose_mg_dl >= 100);
@@ -1017,43 +938,186 @@ HTML_TEMPLATE = r"""
             document.getElementById("inpLdl").classList.toggle("input-alert", m.ldl_c_mg_dl >= 130);
             document.getElementById("inpEgfr").classList.toggle("input-alert", m.egfr_ml_min < 60);
 
-            const badges = [];
-            if (m.blood_pressure_systolic >= 130 || m.blood_pressure_diastolic >= 85) {
-                badges.push('<span class="rule-badge rule-badge-danger">🔴 高血壓 DASH：鈉≤700mg & 禁油炸</span>');
-            }
-            if (m.fasting_glucose_mg_dl >= 100) {
-                badges.push('<span class="rule-badge rule-badge-danger">🔴 控糖 ADA：禁高GI & 糖≤5g</span>');
-            }
-            if (m.uric_acid_mg_dl >= 7.0) {
-                badges.push('<span class="rule-badge rule-badge-danger">🔴 痛風 ACR：禁高普林</span>');
-            }
-            if (m.ldl_c_mg_dl >= 130) {
-                badges.push('<span class="rule-badge rule-badge-danger">🔴 高血脂：飽和脂肪≤5g</span>');
-            }
-            if (m.egfr_ml_min < 60) {
-                badges.push('<span class="rule-badge rule-badge-danger">🔴 腎功能 CKD：限高鉀高磷</span>');
-            }
-            if (badges.length === 0) {
-                badges.push('<span class="rule-badge rule-badge-safe">✅ 健檢數值正常（標準均衡飲食）</span>');
-            }
-            document.getElementById("activeRuleBadges").innerHTML = badges.join("");
+            const tags = [];
+            if (m.blood_pressure_systolic >= 130 || m.blood_pressure_diastolic >= 85) tags.push('<span class="rule-tag rule-tag-red">低鈉・非油炸</span>');
+            if (m.fasting_glucose_mg_dl >= 100) tags.push('<span class="rule-tag rule-tag-red">低GI・少糖</span>');
+            if (m.uric_acid_mg_dl >= 7.0) tags.push('<span class="rule-tag rule-tag-red">低普林</span>');
+            if (m.ldl_c_mg_dl >= 130) tags.push('<span class="rule-tag rule-tag-red">低飽和脂肪</span>');
+            if (m.egfr_ml_min < 60) tags.push('<span class="rule-tag rule-tag-red">低鉀低磷</span>');
+            if (!tags.length) tags.push('<span class="rule-tag rule-tag-green">一般均衡飲食</span>');
+            document.getElementById("activeRuleBadges").innerHTML = tags.join("");
         }
 
-        function getCheckedAllergens() {
-            const checked = [];
-            ALLERGEN_KEYS.forEach(k => {
-                const el = document.getElementById("allg_" + k);
-                if (el && el.checked) checked.push(k);
+        function refreshSummaryBar() {
+            const modeEl = document.getElementById("transportMode");
+            const modeText = modeEl.options[modeEl.selectedIndex].text;
+            const rKm = document.getElementById("radiusKm").value;
+            document.getElementById("chipTransport").innerText = `${modeText} · ${rKm} km`;
+            if (latestFitTelemetry && latestFitTelemetry.step_count != null) {
+                document.getElementById("chipSteps").innerText = `👟 ${latestFitTelemetry.step_count} 步`;
+            }
+        }
+
+        function onTransportChange() {
+            const mode = document.getElementById("transportMode").value;
+            const defaults = { walking: "1.2", ubike: "2.5", scooter: "5.0", driving: "5.0" };
+            if (defaults[mode]) document.getElementById("radiusKm").value = defaults[mode];
+            refreshSummaryBar();
+        }
+
+        function detectUserGPS() {
+            const statusEl = document.getElementById("locStatusMsg");
+            if (!navigator.geolocation) {
+                statusEl.innerText = "此裝置不支援定位";
+                return;
+            }
+            statusEl.innerText = "⏳ 定位中...";
+            navigator.geolocation.getCurrentPosition(
+                (pos) => {
+                    const lat = pos.coords.latitude.toFixed(4);
+                    const lon = pos.coords.longitude.toFixed(4);
+                    document.getElementById("inpLat").value = lat;
+                    document.getElementById("inpLon").value = lon;
+                    statusEl.innerText = `✅ 已取得目前位置`;
+                },
+                () => {
+                    statusEl.innerText = "未授權定位，請允許定位權限後再點「重新定位」";
+                },
+                { enableHighAccuracy: true, timeout: 8000 }
+            );
+        }
+
+        function renderFitTelemetry(tele, errMsg) {
+            if (!tele) return;
+            latestFitTelemetry = tele;
+            document.getElementById("fitSteps").innerText = tele.step_count ?? "--";
+            document.getElementById("fitKcal").innerText = tele.active_calories_kcal ?? "--";
+            document.getElementById("fitHr").innerText = tele.heart_rate_avg_bpm ?? "--";
+
+            const badge = document.getElementById("fitStatusBadge");
+            if (tele.fit_connected) {
+                badge.className = "pill pill-ok";
+                badge.innerText = "已同步";
+            } else {
+                badge.className = "pill pill-info";
+                badge.innerText = "未同步";
+            }
+
+            const levelNames = { high_active: "🏃 高活動量", moderate: "🚶 中等活動量", sedentary: "🪑 久坐少動" };
+            const levelEl = document.getElementById("fitAutoLevelBadge");
+            if (errMsg) {
+                levelEl.style.color = "#fbbf24";
+                levelEl.innerText = errMsg;
+            } else {
+                levelEl.style.color = "#6ee7b7";
+                const lv = levelNames[tele.activity_level] || "🚶 一般活動";
+                levelEl.innerText = tele.fit_connected ? `${lv}（已套用今日數據）` : "尚未同步，可上傳截圖或直接填步數";
+            }
+            refreshSummaryBar();
+        }
+
+        /* Downscale high-res mobile screenshots to max 1024px JPEG (~80KB) for fast reliable OCR */
+        function compressImageToBase64(file, maxSide = 1024, quality = 0.85) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onerror = reject;
+                reader.onload = () => {
+                    const img = new Image();
+                    img.onerror = reject;
+                    img.onload = () => {
+                        let w = img.width;
+                        let h = img.height;
+                        if (w > maxSide || h > maxSide) {
+                            if (w >= h) { h = Math.round(h * maxSide / w); w = maxSide; }
+                            else { w = Math.round(w * maxSide / h); h = maxSide; }
+                        }
+                        const canvas = document.createElement("canvas");
+                        canvas.width = w;
+                        canvas.height = h;
+                        const ctx = canvas.getContext("2d");
+                        ctx.drawImage(img, 0, 0, w, h);
+                        const dataUrl = canvas.toDataURL("image/jpeg", quality);
+                        resolve({ base64: dataUrl.split(",")[1], mime: "image/jpeg" });
+                    };
+                    img.src = reader.result;
+                };
+                reader.readAsDataURL(file);
             });
-            return checked;
+        }
+
+        async function uploadWearableScreenshot(event) {
+            const file = event.target.files && event.target.files[0];
+            if (!file) return;
+            event.target.value = "";
+
+            const levelEl = document.getElementById("fitAutoLevelBadge");
+            levelEl.style.color = "#38bdf8";
+            levelEl.innerText = "⏳ 正在辨識截圖中的步數與熱量...";
+
+            try {
+                const { base64, mime } = await compressImageToBase64(file);
+                const res = await fetch("/api/wearable/screenshot", {
+                    method: "POST",
+                    headers: {"Content-Type": "application/json"},
+                    body: JSON.stringify({ image_base64: base64, mime_type: mime, custom_profile: getCustomProfile() })
+                });
+                const data = await res.json();
+                if (res.ok && data.status === "success" && data.telemetry) {
+                    renderFitTelemetry(data.telemetry, "");
+                    document.getElementById("inpManualSteps").value = data.telemetry.step_count;
+                    document.getElementById("inpManualKcal").value = data.telemetry.active_calories_kcal;
+                    document.getElementById("inpManualHr").value = data.telemetry.heart_rate_avg_bpm;
+                } else {
+                    levelEl.style.color = "#fbbf24";
+                    levelEl.innerText = data.error || "讀不到步數，請換一張截圖或直接填寫步數";
+                }
+            } catch (err) {
+                levelEl.style.color = "#f87171";
+                levelEl.innerText = "上傳失敗，請稍後再試或直接填寫步數";
+            }
+        }
+
+        async function applyManualWearable() {
+            const stepsRaw = document.getElementById("inpManualSteps").value;
+            if (stepsRaw === "" || isNaN(parseInt(stepsRaw, 10))) {
+                alert("請輸入今日步數");
+                return;
+            }
+            const kcalRaw = document.getElementById("inpManualKcal").value;
+            const hrRaw = document.getElementById("inpManualHr").value;
+            try {
+                const res = await fetch("/api/wearable/manual", {
+                    method: "POST",
+                    headers: {"Content-Type": "application/json"},
+                    body: JSON.stringify({
+                        steps: parseInt(stepsRaw, 10),
+                        active_kcal: kcalRaw !== "" ? parseFloat(kcalRaw) : null,
+                        heart_rate: hrRaw !== "" ? parseFloat(hrRaw) : null,
+                        custom_profile: getCustomProfile()
+                    })
+                });
+                const data = await res.json();
+                if (data.telemetry) renderFitTelemetry(data.telemetry, data.telemetry.artifact_warning || "");
+            } catch (err) {
+                alert("套用失敗，請稍後再試");
+            }
+        }
+
+        async function syncInitialWearable() {
+            try {
+                const res = await fetch("/api/wearable/sync", {
+                    method: "POST",
+                    headers: {"Content-Type": "application/json"},
+                    body: JSON.stringify({ custom_profile: getCustomProfile() })
+                });
+                const data = await res.json();
+                if (data.telemetry) renderFitTelemetry(data.telemetry, "");
+            } catch (_) {}
         }
 
         function formatMarkdown(text) {
             if (!text) return "";
-            let html = text
-                .replace(/&/g, "&amp;")
-                .replace(/</g, "&lt;")
-                .replace(/>/g, "&gt;");
+            let html = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
             html = html.replace(/^### (.*$)/gim, '<h3>$1</h3>');
             html = html.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
             html = html.replace(/`(.*?)`/g, '<code>$1</code>');
@@ -1072,8 +1136,7 @@ HTML_TEMPLATE = r"""
         }
 
         function sendQuickPrompt(text) {
-            const input = document.getElementById("chatInput");
-            input.value = text;
+            document.getElementById("chatInput").value = text;
             sendChatMessage();
         }
 
@@ -1081,10 +1144,7 @@ HTML_TEMPLATE = r"""
             const stream = document.getElementById("chatStream");
             const div = document.createElement("div");
             div.className = "msg-row user";
-            div.innerHTML = `
-                <div class="avatar user">👤</div>
-                <div class="msg-bubble">${text.replace(/</g, "&lt;")}</div>
-            `;
+            div.innerHTML = `<div class="avatar user">👤</div><div class="msg-bubble">${text.replace(/</g, "&lt;")}</div>`;
             stream.appendChild(div);
             stream.scrollTop = stream.scrollHeight;
         }
@@ -1094,12 +1154,7 @@ HTML_TEMPLATE = r"""
             const div = document.createElement("div");
             div.className = "msg-row agent";
             div.id = "loadingBubble";
-            div.innerHTML = `
-                <div class="avatar agent">🥗</div>
-                <div class="msg-bubble" style="color: #94a3b8;">
-                    ⏳ NutriAgent 正在同步穿戴式 IoT 代謝數據、執行臨床/過敏硬閘門篩選與 Gemini 語義推論...
-                </div>
-            `;
+            div.innerHTML = `<div class="avatar agent">🥗</div><div class="msg-bubble" style="color: #9ca3af;">⏳ 正在幫你搜尋附近合適的餐點...</div>`;
             stream.appendChild(div);
             stream.scrollTop = stream.scrollHeight;
         }
@@ -1109,263 +1164,24 @@ HTML_TEMPLATE = r"""
             if (el) el.remove();
         }
 
-        const PROVIDER_OAUTH_MAP = {{ provider_oauth_map | tojson }};
-        const PROVIDER_META = {{ provider_meta | tojson }};
-        let latestFitTelemetry = null;
-
-        function getCustomCoordinates() {
+        async function callChatApi(msg) {
+            appendLoadingBubble();
             const lat = parseFloat(document.getElementById("inpLat").value);
             const lon = parseFloat(document.getElementById("inpLon").value);
-            return {
-                lat: Number.isFinite(lat) ? lat : 25.0135,
-                lon: Number.isFinite(lon) ? lon : 121.5342
-            };
-        }
-
-        function onTransportChange() {
-            const mode = document.getElementById("transportMode").value;
-            const radiusSel = document.getElementById("radiusKm");
-            // Suggest practical search distance based on selected transport mode
-            const defaultDist = { walking: "1.2", ubike: "2.5", scooter: "5.0", driving: "5.0" };
-            if (defaultDist[mode]) {
-                radiusSel.value = defaultDist[mode];
-            }
-        }
-
-        function detectUserGPS() {
-            const statusEl = document.getElementById("locStatusMsg");
-            if (!navigator.geolocation) {
-                statusEl.innerText = "⚠️ 此瀏覽器不支援 GPS 定位，已使用預設座標。";
-                return;
-            }
-            statusEl.innerText = "⏳ 正在自動取得目前裝置 GPS 座標...";
-            navigator.geolocation.getCurrentPosition(
-                (pos) => {
-                    const lat = pos.coords.latitude.toFixed(4);
-                    const lon = pos.coords.longitude.toFixed(4);
-                    document.getElementById("inpLat").value = lat;
-                    document.getElementById("inpLon").value = lon;
-                    statusEl.innerText = `✅ GPS 定位成功 (${lat}, ${lon})`;
-                },
-                (err) => {
-                    statusEl.innerText = `⚠️ 尚未授權 GPS (${err.message})，請允許瀏覽器定位後按「重新抓 GPS」。`;
-                },
-                { enableHighAccuracy: true, timeout: 8000 }
-            );
-        }
-
-        function getSelectedProvider() {
-            return document.getElementById("wearableProvider").value || "google_fit";
-        }
-
-        function onProviderChange() {
-            const p = getSelectedProvider();
-            const meta = PROVIDER_META[p] || { name: p, mode: "cloud_oauth" };
-            const btn = document.getElementById("btnConnectWearable");
-            const tokenBox = document.getElementById("fitTokenBox");
-            const webhookBox = document.getElementById("deviceWebhookBox");
-            tokenBox.style.display = "none";
-            webhookBox.style.display = "none";
-
-            if (meta.mode === "device_webhook") {
-                btn.innerText = `📱 設定 ${meta.name.split(" ")[0]} 同步`;
-            } else {
-                btn.innerText = `🔗 連結 ${meta.name}`;
-                document.getElementById("inpFitToken").placeholder = meta.token_placeholder || "Access Token...";
-            }
-            syncWearable();
-        }
-
-        function connectWearable() {
-            const p = getSelectedProvider();
-            const meta = PROVIDER_META[p] || { mode: "cloud_oauth" };
-            if (meta.mode === "device_webhook") {
-                const box = document.getElementById("deviceWebhookBox");
-                document.getElementById("webhookUrlText").innerText = `${window.location.origin}/api/wearable/push`;
-                box.style.display = box.style.display === "none" ? "block" : "none";
-                return;
-            }
-            if (PROVIDER_OAUTH_MAP[p]) {
-                window.location.href = `/auth/wearable/${p}`;
-            } else {
-                const box = document.getElementById("fitTokenBox");
-                box.style.display = box.style.display === "none" ? "block" : "none";
-            }
-        }
-
-        function copyWebhookSnippet() {
-            const url = `${window.location.origin}/api/wearable/push`;
-            navigator.clipboard?.writeText(url);
-            alert("已複製 Webhook 網址：\n" + url + "\n\n在 iPhone 捷徑或 Android Health Connect 同步工具 POST 今日步數/心率 JSON 後，按「🔄 同步」即可自動讀取！");
-        }
-
-        function renderFitTelemetry(tele, errMsg) {
-            if (!tele) return;
-            latestFitTelemetry = tele;
-            document.getElementById("fitSteps").innerText = (tele.step_count ?? "--");
-            document.getElementById("fitKcal").innerText = (tele.active_calories_kcal ?? "--");
-            document.getElementById("fitHr").innerText = (tele.heart_rate_avg_bpm ?? "--");
-
-            const badge = document.getElementById("fitStatusBadge");
-            if (tele.fit_connected) {
-                badge.className = "status-pill status-online";
-                badge.innerText = `🟢 ${tele.provider_name ? tele.provider_name.split(" ")[0] : "裝置"} 已連線`;
-            } else {
-                badge.className = "status-pill status-local";
-                badge.innerText = "⚪ 待連結裝置";
-            }
-
-            const levelEl = document.getElementById("fitAutoLevelBadge");
-            if (errMsg) {
-                levelEl.style.color = "#fbbf24";
-                levelEl.innerText = `⚠️ ${errMsg}（已自動降級靜態推估）`;
-            } else {
-                levelEl.style.color = tele.fit_connected ? "#6ee7b7" : "#93c5fd";
-                levelEl.innerText = tele.status_label || `自動判定：${tele.activity_level}`;
-            }
-        }
-
-        async function syncWearable(explicitToken = "") {
-            try {
-                const p = getSelectedProvider();
-                const body = { provider: p, custom_profile: getCustomProfile() };
-                if (explicitToken) body.access_token = explicitToken;
-                const res = await fetch("/api/wearable/sync", {
-                    method: "POST",
-                    headers: {"Content-Type": "application/json"},
-                    body: JSON.stringify(body)
-                });
-                const data = await res.json();
-                renderFitTelemetry(data.telemetry, data.error || "");
-                if (data.telemetry && data.telemetry.fit_connected) {
-                    document.getElementById("fitTokenBox").style.display = "none";
-                }
-            } catch (e) {
-                console.error("Wearable sync error:", e);
-            }
-        }
-
-        async function uploadWearableScreenshot(event) {
-            const file = event.target.files && event.target.files[0];
-            if (!file) return;
-            event.target.value = "";
-
-            const levelEl = document.getElementById("fitAutoLevelBadge");
-            levelEl.style.color = "#38bdf8";
-            levelEl.innerText = "🔍 Gemini AI 正在自動辨識截圖中的步數、熱量與心率...";
-
-            const reader = new FileReader();
-            reader.onload = async () => {
-                try {
-                    const dataUrl = String(reader.result || "");
-                    const parts = dataUrl.split(",");
-                    const mime = (parts[0].match(/data:(.*?);/) || [])[1] || file.type || "image/png";
-                    const b64 = parts[1] || "";
-
-                    const res = await fetch("/api/wearable/screenshot", {
-                        method: "POST",
-                        headers: {"Content-Type": "application/json"},
-                        body: JSON.stringify({
-                            image_base64: b64,
-                            mime_type: mime,
-                            custom_profile: getCustomProfile()
-                        })
-                    });
-                    const data = await res.json();
-                    if (data.status === "success" && data.telemetry) {
-                        renderFitTelemetry(data.telemetry, "");
-                        document.getElementById("inpManualSteps").value = data.telemetry.step_count;
-                        document.getElementById("inpManualKcal").value = data.telemetry.active_calories_kcal;
-                        document.getElementById("inpManualHr").value = data.telemetry.heart_rate_avg_bpm;
-                    } else {
-                        levelEl.style.color = "#fbbf24";
-                        levelEl.innerText = "⚠️ " + (data.error || "無法辨識截圖數值，請直接輸入今日步數。");
-                    }
-                } catch (err) {
-                    levelEl.style.color = "#f87171";
-                    levelEl.innerText = "⚠️ 截圖上傳失敗：" + err;
-                }
-            };
-            reader.readAsDataURL(file);
-        }
-
-        async function applyManualWearable() {
-            const stepsRaw = document.getElementById("inpManualSteps").value;
-            if (stepsRaw === "" || isNaN(parseInt(stepsRaw, 10))) {
-                alert("請輸入今日步數（例如 6800）！");
-                return;
-            }
-            const kcalRaw = document.getElementById("inpManualKcal").value;
-            const hrRaw = document.getElementById("inpManualHr").value;
-
-            try {
-                const res = await fetch("/api/wearable/manual", {
-                    method: "POST",
-                    headers: {"Content-Type": "application/json"},
-                    body: JSON.stringify({
-                        steps: parseInt(stepsRaw, 10),
-                        active_kcal: kcalRaw !== "" ? parseFloat(kcalRaw) : null,
-                        heart_rate: hrRaw !== "" ? parseFloat(hrRaw) : null,
-                        custom_profile: getCustomProfile()
-                    })
-                });
-                const data = await res.json();
-                if (data.telemetry) {
-                    renderFitTelemetry(data.telemetry, data.telemetry.artifact_warning || "");
-                }
-            } catch (err) {
-                alert("套用穿戴數據失敗：" + err);
-            }
-        }
-
-        async function syncWearableWithToken() {
-            const token = (document.getElementById("inpFitToken").value || "").trim();
-            if (!token) {
-                alert("請先貼上該平台的 OAuth Access Token！");
-                return;
-            }
-            document.getElementById("inpFitToken").value = "";
-            await syncWearable(token);
-        }
-
-        function autoSelectMealTypeByHour() {
-            const h = new Date().getHours();
-            const sel = document.getElementById("mealType");
-            if (h < 10) sel.value = "breakfast";
-            else if (h < 15) sel.value = "lunch";
-            else sel.value = "dinner";
-        }
-
-        async function sendChatMessage() {
-            const input = document.getElementById("chatInput");
-            const msg = input.value.trim();
-            if (!msg) return;
-            input.value = "";
-
-            appendUserBubble(msg);
-            appendLoadingBubble();
-
-            const customProfile = getCustomProfile();
-            const mealType = document.getElementById("mealType").value;
-            const coords = getCustomCoordinates();
-            const radiusKm = parseFloat(document.getElementById("radiusKm").value) || 1.2;
-            const transportMode = document.getElementById("transportMode").value || "walking";
-
             try {
                 const res = await fetch("/api/chat", {
                     method: "POST",
                     headers: {"Content-Type": "application/json"},
                     body: JSON.stringify({
                         message: msg,
-                        custom_profile: customProfile,
+                        custom_profile: getCustomProfile(),
                         activity_preset: "google_fit_auto",
-                        wearable_provider: getSelectedProvider(),
                         live_telemetry: latestFitTelemetry,
-                        meal_type: mealType,
-                        lat: coords.lat,
-                        lon: coords.lon,
-                        radius_km: radiusKm,
-                        transport_mode: transportMode,
+                        meal_type: document.getElementById("mealType").value,
+                        lat: Number.isFinite(lat) ? lat : 25.0135,
+                        lon: Number.isFinite(lon) ? lon : 121.5342,
+                        radius_km: parseFloat(document.getElementById("radiusKm").value) || 1.2,
+                        transport_mode: document.getElementById("transportMode").value || "walking",
                         allergens: getCheckedAllergens()
                     })
                 });
@@ -1374,66 +1190,60 @@ HTML_TEMPLATE = r"""
                 renderAgentChatResponse(data);
             } catch (err) {
                 removeLoadingBubble();
-                alert("對話請求失敗: " + err);
+                const stream = document.getElementById("chatStream");
+                const div = document.createElement("div");
+                div.className = "msg-row agent";
+                div.innerHTML = `<div class="avatar agent">🥗</div><div class="msg-bubble">網路忙線中，請再試一次。</div>`;
+                stream.appendChild(div);
             }
         }
 
+        async function sendChatMessage() {
+            const input = document.getElementById("chatInput");
+            const msg = input.value.trim();
+            if (!msg) return;
+            input.value = "";
+            appendUserBubble(msg);
+            await callChatApi(msg);
+        }
+
         function renderAgentChatResponse(data) {
-            // Update Top Bar & Google Fit auto-detected panel
             if (data.metabolic_budget) {
-                document.getElementById("statTDEE").innerText = data.metabolic_budget.dynamic_tdee_kcal + " kcal";
-                document.getElementById("statBudget").innerText = data.metabolic_budget.target_meal_calories + " kcal";
-            }
-            if (data.spatial_context) {
-                document.getElementById("statSafe").innerText = data.spatial_context.safe_candidates_count + " 道";
-                document.getElementById("statRejected").innerText = data.spatial_context.clinical_rejected_count + " 道";
+                document.getElementById("chipBudget").innerText = `🎯 建議 ${data.metabolic_budget.target_meal_calories} kcal`;
             }
             if (data.telemetry) {
                 renderFitTelemetry(data.telemetry, "");
             }
 
-            // Build Reasoning Trace HTML
-            let traceHtml = "";
-            if (data.reasoning_trace && data.reasoning_trace.length > 0) {
-                const steps = data.reasoning_trace.map(s => `<div class="trace-step">${formatMarkdown(s)}</div>`).join("");
-                traceHtml = `
-                    <details class="trace-box">
-                        <summary>🧠 檢視 NutriAgent 8 階段臨床推理與安全閘門軌跡 (${data.reasoning_trace.length} 步驟)</summary>
-                        ${steps}
-                    </details>
-                `;
-            }
-
-            // Build Interactive Top-3 Cards HTML
             let cardsHtml = "";
             if (data.recommendations && data.recommendations.length > 0) {
                 const cardItems = data.recommendations.map((m, idx) => {
-                    const rClass = idx === 0 ? "rank-1" : (idx === 1 ? "rank-2" : "rank-3");
+                    const rClass = idx === 1 ? "rank-2" : (idx === 2 ? "rank-3" : "");
                     const tIcon = m.transport_icon || "🚶";
                     const tLabel = m.transport_label || "步行";
                     const tMin = m.travel_time_min || m.walking_time_min || 5;
                     return `
                         <div class="chat-meal-card">
                             <div>
-                                <div class="card-badge-row">
-                                    <span class="rank-tag ${rClass}">Top ${m.rank} 推薦</span>
-                                    <span style="font-size: 11px; color: #6ee7b7;">🛡️ 臨床/過敏合規</span>
+                                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                                    <span class="rank-tag ${rClass}">推薦 ${m.rank}</span>
+                                    <span style="font-size:12px; color:#9ca3af;">NT$${m.price_twd}</span>
                                 </div>
-                                <div style="font-weight: 700; font-size: 14.5px; color: #f8fafc;">${m.dish_name}</div>
-                                <div style="font-size: 11.5px; color: var(--text-sub); margin-top: 2px;">
-                                    🏪 ${m.store_name} · ${tIcon} ${m.distance_km}km (${tLabel}約${tMin}分) · NT$${m.price_twd}
+                                <div style="font-weight:700; font-size:14.5px; color:#f9fafb;">${m.dish_name}</div>
+                                <div style="font-size:12px; color:#9ca3af; margin-top:3px;">
+                                    ${m.store_name} · ${tIcon} ${m.distance_km}km (${tLabel}約${tMin}分)
                                 </div>
                                 <div class="nutri-mini-grid">
                                     <div><div class="n-lbl">熱量</div><div class="n-val" style="color:#38bdf8;">${m.calories_kcal}</div></div>
                                     <div><div class="n-lbl">蛋白質</div><div class="n-val">${m.protein_g}g</div></div>
                                     <div><div class="n-lbl">脂肪</div><div class="n-val">${m.fat_g}g</div></div>
-                                    <div><div class="n-lbl">鈉含量</div><div class="n-val" style="color:#34d399;">${m.sodium_mg}mg</div></div>
+                                    <div><div class="n-lbl">鈉</div><div class="n-val" style="color:#34d399;">${m.sodium_mg}mg</div></div>
                                 </div>
                             </div>
                             <div class="card-btn-row">
-                                <button class="card-btn c-accept" onclick="triggerCardFeedback('${m.meal_id}', '${m.dish_name}', 'accept')">✔️ 採納</button>
-                                <button class="card-btn c-oily" onclick="triggerCardFeedback('${m.meal_id}', '${m.dish_name}', 'too_oily')">🥗 想換更清淡</button>
-                                <button class="card-btn c-skip" onclick="triggerCardFeedback('${m.meal_id}', '${m.dish_name}', 'skip')">⏭️ 換別家</button>
+                                <button class="card-btn c-accept" onclick="triggerCardFeedback('${m.meal_id}', '${m.dish_name}', 'accept')">✔️ 選這個</button>
+                                <button class="card-btn" onclick="triggerCardFeedback('${m.meal_id}', '${m.dish_name}', 'too_oily')">🥗 換更清淡</button>
+                                <button class="card-btn" onclick="triggerCardFeedback('${m.meal_id}', '${m.dish_name}', 'skip')">⏭️ 換一家</button>
                             </div>
                         </div>
                     `;
@@ -1447,7 +1257,6 @@ HTML_TEMPLATE = r"""
             div.innerHTML = `
                 <div class="avatar agent">🥗</div>
                 <div class="msg-bubble">
-                    ${traceHtml}
                     ${formatMarkdown(data.reply)}
                     ${cardsHtml}
                 </div>
@@ -1458,71 +1267,19 @@ HTML_TEMPLATE = r"""
 
         async function triggerCardFeedback(mealId, dishName, feedbackType) {
             const labelMap = {
-                "accept": `我決定吃【${dishName}】！`,
-                "too_oily": `我覺得【${dishName}】偏油偏鹹，幫我換更清淡低油的選項！`,
-                "skip": `我想跳過【${dishName}】，換別家看看。`
+                accept: `就吃【${dishName}】`,
+                too_oily: `【${dishName}】太油太鹹了，換更清淡一點的`,
+                skip: `換別家看看`
             };
             appendUserBubble(labelMap[feedbackType]);
-
             try {
                 await fetch("/api/feedback", {
                     method: "POST",
                     headers: {"Content-Type": "application/json"},
                     body: JSON.stringify({ meal_id: mealId, feedback_type: feedbackType })
                 });
-                appendLoadingBubble();
-                const customProfile = getCustomProfile();
-                const mealType = document.getElementById("mealType").value;
-                const coords = getCustomCoordinates();
-                const radiusKm = parseFloat(document.getElementById("radiusKm").value) || 1.2;
-                const transportMode = document.getElementById("transportMode").value || "walking";
-
-                const res = await fetch("/api/chat", {
-                    method: "POST",
-                    headers: {"Content-Type": "application/json"},
-                    body: JSON.stringify({
-                        message: labelMap[feedbackType],
-                        custom_profile: customProfile,
-                        activity_preset: "google_fit_auto",
-                        wearable_provider: getSelectedProvider(),
-                        live_telemetry: latestFitTelemetry,
-                        meal_type: mealType,
-                        lat: coords.lat,
-                        lon: coords.lon,
-                        radius_km: radiusKm,
-                        transport_mode: transportMode,
-                        allergens: getCheckedAllergens()
-                    })
-                });
-                const data = await res.json();
-                removeLoadingBubble();
-                renderAgentChatResponse(data);
-            } catch (err) {
-                removeLoadingBubble();
-                alert("回饋失敗: " + err);
-            }
-        }
-
-        async function saveModelConfig() {
-            const model = document.getElementById("geminiModel").value;
-            try {
-                const res = await fetch("/api/config", {
-                    method: "POST",
-                    headers: {"Content-Type": "application/json"},
-                    body: JSON.stringify({ model_name: model })
-                });
-                const data = await res.json();
-                const badge = document.getElementById("geminiStatusBadge");
-                if (data.gemini_configured) {
-                    badge.className = "status-pill status-online";
-                    badge.innerText = "🟢 Gemini 已自動連線";
-                } else {
-                    badge.className = "status-pill status-local";
-                    badge.innerText = "⚡ 內建接地引擎";
-                }
-            } catch (err) {
-                console.error(err);
-            }
+            } catch (_) {}
+            await callChatApi(labelMap[feedbackType]);
         }
 
         async function resetConversation() {
@@ -1535,10 +1292,12 @@ HTML_TEMPLATE = r"""
         }
 
         window.onload = () => {
+            const h = new Date().getHours();
+            document.getElementById("mealType").value = h < 10 ? "breakfast" : (h < 15 ? "lunch" : "dinner");
             updateClinicalRuleBadges();
-            autoSelectMealTypeByHour();
+            refreshSummaryBar();
             detectUserGPS();
-            onProviderChange();
+            syncInitialWearable();
         };
     </script>
 </body>
@@ -1547,10 +1306,7 @@ HTML_TEMPLATE = r"""
 
 
 def build_profile_from_request(data: dict) -> dict:
-    """
-    Build an operational user clinical profile from user-submitted `custom_profile`
-    inputs, falling back to `profile_id` lookup for backward compatibility.
-    """
+    """Build operational clinical profile from user-submitted custom_profile or fallback profile_id."""
     custom = data.get("custom_profile")
     if isinstance(custom, dict):
         raw_m = custom.get("metrics") or {}
@@ -1580,8 +1336,6 @@ def build_profile_from_request(data: dict) -> dict:
             conditions.append("Hyperlipidemia_Borderline")
         if egfr < 60.0:
             conditions.append("CKD_Stage3Plus")
-        if data.get("activity_preset") == "high_active" and not conditions:
-            conditions.append("Athletic_Hyperactive")
         if not conditions:
             conditions.append("Healthy_Normal")
 
@@ -1612,7 +1366,6 @@ def build_profile_from_request(data: dict) -> dict:
 
 
 def _get_provider_oauth_map() -> dict:
-    """Return {provider: bool} indicating which cloud wearable OAuth apps are configured."""
     out = {}
     for key, meta in agent.iot.SUPPORTED_PROVIDERS.items():
         if meta.get("mode") == "cloud_oauth":
@@ -1641,25 +1394,15 @@ def index():
     active_provider = session.get("active_wearable_provider", "google_fit")
     tokens = _get_session_tokens()
     fit_connected = bool(
-        tokens.get(active_provider)
+        session.get("fit_telemetry", {}).get("fit_connected")
+        or tokens.get(active_provider)
         or (active_provider in LATEST_DEVICE_PUSH)
         or os.environ.get(agent.iot.SUPPORTED_PROVIDERS.get(active_provider, {}).get("access_token_env", ""), "")
     )
-    safe_meta = {
-        k: {
-            "name": v.get("name", k),
-            "mode": v.get("mode", "cloud_oauth"),
-            "token_placeholder": v.get("token_placeholder", "Access Token...")
-        }
-        for k, v in agent.iot.SUPPORTED_PROVIDERS.items()
-    }
     return render_template_string(
         HTML_TEMPLATE,
-        gemini_configured=agent.drl.is_gemini_configured,
-        gemini_model=agent.drl.model_name,
         provider_oauth_map=oauth_map,
-        provider_meta=safe_meta,
-        active_provider=active_provider,
+        any_oauth_enabled=any(oauth_map.values()),
         fit_connected=fit_connected
     )
 
@@ -1685,10 +1428,7 @@ def auth_wearable(provider: str):
 
     client_id = os.environ.get(meta["client_id_env"], "").strip()
     if not client_id:
-        return jsonify({
-            "status": "error",
-            "message": f"尚未設定 {meta['client_id_env']} / {meta['client_secret_env']}。"
-        }), 400
+        return jsonify({"status": "error", "message": f"尚未設定 {meta['client_id_env']}"}), 400
 
     redirect_uri = os.environ.get(
         f"{p.upper()}_REDIRECT_URI",
@@ -1727,11 +1467,7 @@ def auth_wearable_callback(provider: str):
 
     try:
         headers = {"Content-Type": "application/x-www-form-urlencoded"}
-        form = {
-            "code": code,
-            "grant_type": "authorization_code",
-            "redirect_uri": redirect_uri,
-        }
+        form = {"code": code, "grant_type": "authorization_code", "redirect_uri": redirect_uri}
         if p == "fitbit":
             basic = base64.b64encode(f"{client_id}:{client_secret}".encode("utf-8")).decode("ascii")
             headers["Authorization"] = f"Basic {basic}"
@@ -1757,47 +1493,45 @@ def auth_wearable_callback(provider: str):
 
 @app.route("/api/wearable/screenshot", methods=["POST"])
 def api_wearable_screenshot():
-    """
-    User-friendly Multimodal Gemini Vision endpoint:
-    Accepts ANY phone health app / smartwatch screenshot (base64), extracts steps/kcal/HR,
-    runs cross-sensor plausibility_check(), and auto-classifies activity level.
-    """
-    data = request.get_json() or {}
-    image_b64 = (data.get("image_base64") or "").strip()
-    mime_type = (data.get("mime_type") or "image/png").strip()
+    """Gemini Vision OCR endpoint for Mi Fitness, Google Fit, Apple Health, Garmin, Samsung screenshots."""
+    try:
+        data = request.get_json() or {}
+        image_b64 = (data.get("image_base64") or "").strip()
+        mime_type = (data.get("mime_type") or "image/jpeg").strip()
 
-    extracted, err = agent.drl.extract_wearable_from_image(image_b64, mime_type=mime_type)
-    if err or not extracted:
-        return jsonify({"status": "error", "error": err or "截圖辨識失敗"}), 400
+        extracted, err = agent.drl.extract_wearable_from_image(image_b64, mime_type=mime_type)
+        if err or not extracted:
+            return jsonify({"status": "error", "error": err or "截圖辨識失敗"}), 400
 
-    steps = extracted.get("step_count")
-    kcal = extracted.get("active_calories_kcal")
-    hr = extracted.get("heart_rate_avg_bpm")
-    if steps is None and kcal is None:
-        return jsonify({
-            "status": "error",
-            "error": "截圖中未偵測到步數或卡路里數字，請改上傳有顯示今日步數的畫面，或直接於下方輸入步數。"
-        }), 400
+        steps = extracted.get("step_count")
+        kcal = extracted.get("active_calories_kcal")
+        hr = extracted.get("heart_rate_avg_bpm")
+        if steps is None and kcal is None:
+            return jsonify({
+                "status": "error",
+                "error": "這張圖裡找不到步數或卡路里，請上傳有顯示步數的畫面或直接輸入步數。"
+            }), 400
 
-    app_name = str(extracted.get("app_name") or "健康 App 截圖").strip()
-    tele = agent.iot.parse_device_push_payload(
-        {
-            "provider": "apple_health" if "apple" in app_name.lower() else "health_connect",
-            "steps": int(steps or 0),
-            "active_kcal": kcal,
-            "heart_rate": hr,
-        },
-        default_provider="health_connect",
-    )
-    tele["provider_name"] = f"截圖辨識 ({app_name})"
-    tele["status_label"] = f"{tele['status_label'].split('·')[0].strip()} · 📸 {app_name} AI 辨識"
-    session["fit_telemetry"] = tele
-    return jsonify({"status": "success", "telemetry": tele, "extracted": extracted})
+        app_name = str(extracted.get("app_name") or "健康 App").strip()
+        tele = agent.iot.parse_device_push_payload(
+            {
+                "provider": "apple_health" if "apple" in app_name.lower() else "health_connect",
+                "steps": int(steps or 0),
+                "active_kcal": kcal,
+                "heart_rate": hr,
+            },
+            default_provider="health_connect",
+        )
+        tele["provider_name"] = app_name
+        session["fit_telemetry"] = tele
+        return jsonify({"status": "success", "telemetry": tele, "extracted": extracted})
+    except Exception as exc:
+        return jsonify({"status": "error", "error": f"截圖處理失敗：{exc}"}), 500
 
 
 @app.route("/api/wearable/manual", methods=["POST"])
 def api_wearable_manual():
-    """3-second quick input for normal users to enter watch steps (with optional kcal/HR) and auto-classify."""
+    """Quick input for normal users to enter watch steps (with optional kcal/HR) and auto-classify."""
     data = request.get_json() or {}
     tele = agent.iot.parse_device_push_payload(
         {
@@ -1808,19 +1542,14 @@ def api_wearable_manual():
         },
         default_provider="health_connect",
     )
-    tele["provider_name"] = "手錶數據同步"
-    tele["status_label"] = f"{tele['status_label'].split('·')[0].strip()} · ⌚ 已套用手錶數值"
+    tele["provider_name"] = "手錶數據"
     session["fit_telemetry"] = tele
     return jsonify({"status": "success", "telemetry": tele})
 
 
 @app.route("/api/wearable/push", methods=["POST"])
 def api_wearable_push():
-    """
-    Unified on-device webhook receiver for Apple Health (iOS Shortcuts) and
-    Android Health Connect / Garmin / Samsung / Xiaomi companion apps.
-    Accepts JSON: {"provider": "apple_health"|"health_connect", "steps": 8500, "active_kcal": 380, "heart_rate": 82}
-    """
+    """Unified webhook receiver for Apple Health Shortcuts and Android Health Connect."""
     data = request.get_json() or {}
     provider = str(data.get("provider", "apple_health")).lower()
     if provider not in agent.iot.SUPPORTED_PROVIDERS:
@@ -1836,7 +1565,7 @@ def api_wearable_push():
 @app.route("/api/wearable/sync", methods=["POST"])
 @app.route("/api/fit/sync", methods=["POST"])
 def api_wearable_sync():
-    """Fetch today's telemetry from the selected wearable platform and auto-classify activity level."""
+    """Fetch today's telemetry from active wearable session or cloud API."""
     data = request.get_json() or {}
     provider = str(data.get("provider") or session.get("active_wearable_provider") or "google_fit").lower()
     if provider not in agent.iot.SUPPORTED_PROVIDERS:
@@ -1844,18 +1573,17 @@ def api_wearable_sync():
 
     user_profile = build_profile_from_request(data)
     meta = agent.iot.SUPPORTED_PROVIDERS[provider]
-    session["active_wearable_provider"] = provider
 
-    # On-device platforms (Apple Health / Android Health Connect)
+    if session.get("fit_telemetry", {}).get("fit_connected") and not data.get("access_token"):
+        return jsonify({"status": "success", "telemetry": session["fit_telemetry"]})
+
     if meta.get("mode") == "device_webhook":
         cached = LATEST_DEVICE_PUSH.get(provider)
         if cached:
             session["fit_telemetry"] = cached
             return jsonify({"status": "success", "telemetry": cached})
-        fallback = agent.iot.static_estimate(user_profile, provider=provider)
-        return jsonify({"status": "unlinked", "telemetry": fallback})
+        return jsonify({"status": "unlinked", "telemetry": agent.iot.static_estimate(user_profile, provider=provider)})
 
-    # Cloud OAuth platforms (Google Fit / Fitbit / Strava / Oura)
     incoming_token = (data.get("access_token") or "").strip()
     if incoming_token:
         _set_session_token(provider, incoming_token)
@@ -1866,11 +1594,9 @@ def api_wearable_sync():
         if tele is not None:
             session["fit_telemetry"] = tele
             return jsonify({"status": "success", "telemetry": tele})
-        fallback = agent.iot.static_estimate(user_profile, provider=provider)
-        return jsonify({"status": "fallback", "telemetry": fallback, "error": err})
+        return jsonify({"status": "fallback", "telemetry": agent.iot.static_estimate(user_profile, provider=provider), "error": err})
 
-    fallback = agent.iot.static_estimate(user_profile, provider=provider)
-    return jsonify({"status": "unlinked", "telemetry": fallback})
+    return jsonify({"status": "unlinked", "telemetry": agent.iot.static_estimate(user_profile, provider=provider)})
 
 
 @app.route("/api/config", methods=["POST"])
@@ -1928,7 +1654,7 @@ def api_chat():
     except Exception as exc:
         return jsonify({
             "status": "error",
-            "reply": f"⚠️ 系統處理請求時發生例外：{exc}。請確認輸入數值或稍後再試。",
+            "reply": f"系統暫時無法處理，請稍後再試。（{exc}）",
             "reasoning_trace": [],
             "recommendations": [],
             "order_tips": []
@@ -1985,16 +1711,11 @@ def api_feedback():
     data = request.get_json() or {}
     meal_id = data.get("meal_id", "")
     feedback_type = data.get("feedback_type", "skip")
-
-    res = agent.handle_user_feedback(meal_id, feedback_type)
-    return jsonify(res)
+    return jsonify(agent.handle_user_feedback(meal_id, feedback_type))
 
 
 if __name__ == "__main__":
     host = os.environ.get("HOST", "0.0.0.0" if os.environ.get("PORT") else "127.0.0.1")
     port = int(os.environ.get("PORT", "5000"))
-    print("=" * 70)
-    print("🚀 Starting NutriAgent Conversational AI Server (Gemini API + Clinical Gate)")
-    print(f"👉 Open your browser at: http://{host}:{port}")
-    print("=" * 70)
+    print(f"NutriAgent running at http://{host}:{port}")
     app.run(host=host, port=port, debug=False)

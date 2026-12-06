@@ -1,0 +1,13 @@
+change_id: "v2.3-mobile-ux-and-vision-fix"
+title: "手機版響應式 UI 全面重製、移除技術敘述與修復小米/Google Fit 截圖辨識"
+status: "completed"
+created_at: "2026-12-06"
+author: "Student Developer & Antigravity AI Agent"
+scope:
+  in_scope:
+    - "Client-side Canvas image downscaling (max 1024px JPEG ~80KB) before uploading screenshots"
+    - "Fix Gemini Vision OCR in src/recommender.py for Mi Fitness / Google Fit Chinese screenshots (remove responseMimeType conflict with multimodal, parse commas/units safely, robust regex JSON extraction)"
+    - "Mobile-first responsive ChatGPT layout (100dvh, slide-out settings drawer on mobile, sticky bottom input bar with safe-area-inset)"
+    - "Strip all developer/academic jargon from user-facing UI (hide Gemini model box, .env notes, CVR/AVR/Algorithm labels, reasoning trace accordion, verbose disclaimers)"
+  out_of_scope:
+    - "Xiaomi proprietary private cloud API (not publicly available for indie apps; users sync via Mi Fitness screenshot or Mi Fitness -> Google Fit)"
