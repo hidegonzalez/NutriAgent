@@ -1,0 +1,6 @@
+schema: spec-driven
+version: 2.4.0
+change_id: v2.4-maps-navigation-and-store-diversity
+status: completed
+created_at: "2026-12-06"
+summary: "Direct Google Maps navigation on meal selection (no duplicate re-recommendation), deterministic negative store/category exclusion (e.g., 不要超商), expanded non-convenience Taiwan restaurant catalog, and Top-3 category diversity."

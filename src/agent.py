@@ -38,6 +38,7 @@ class NutriAgent:
         self.last_state: Optional[np.ndarray] = None
         self.last_recommended_meals: List[Dict[str, Any]] = []
         self.conversation_history: List[Dict[str, str]] = []
+        self.session_excluded_categories: set = set()
 
     def set_gemini_api_key(self, api_key: str, model_name: Optional[str] = None):
         """Configure Gemini API key at runtime."""
@@ -45,8 +46,9 @@ class NutriAgent:
             self.drl.set_api_key(api_key, model_name=model_name)
 
     def clear_conversation(self):
-        """Reset multi-turn conversation history."""
+        """Reset multi-turn conversation history and session category filters."""
         self.conversation_history.clear()
+        self.session_excluded_categories.clear()
 
     @staticmethod
     def verify_explanation_consistency(explanation: str, meal: Dict[str, Any]) -> bool:
@@ -76,7 +78,9 @@ class NutriAgent:
         transport_mode: str = "walking",
         fit_access_token: Optional[str] = None,
         live_telemetry: Optional[Dict[str, Any]] = None,
-        wearable_provider: str = "google_fit"
+        wearable_provider: str = "google_fit",
+        excluded_categories: Optional[List[str]] = None,
+        explicit_convenience_request: bool = False
     ) -> Dict[str, Any]:
         """
         Execute full 8-stage recommendation workflow (Algorithm 1).
@@ -114,6 +118,13 @@ class NutriAgent:
 
         # Step 3 (Alg 1 Line 10 & Alg 2): Enforce Deterministic Clinical & Allergen Hard-Constraint Gate
         safe_candidates = self.clinical_rules.filter_safe_candidates(raw_candidates, active_profile)
+
+        # Step 3a: Apply user's explicit store/category exclusions (e.g. '不要超商' -> exclude '便利商店')
+        if excluded_categories:
+            excl_set = set(excluded_categories)
+            pref_filtered = [m for m in safe_candidates if m.get("store_category") not in excl_set]
+            if pref_filtered or "便利商店" in excl_set:
+                safe_candidates = pref_filtered
 
         rejected_count = len(raw_candidates) - len(safe_candidates)
         rejection_details = []
@@ -164,7 +175,12 @@ class NutriAgent:
         self.last_state = state
 
         ranked_meals = self.drl.rank_meals(safe_candidates, state, budget, user_query=user_query)
-        top_3 = ranked_meals[:3]
+        if hasattr(self.drl, "select_diverse_top_k"):
+            top_3 = self.drl.select_diverse_top_k(
+                ranked_meals, k=3, allow_multiple_convenience=explicit_convenience_request
+            )
+        else:
+            top_3 = ranked_meals[:3]
         self.last_recommended_meals = top_3
 
         # Step 5 (Alg 1 Lines 21-22): Synthesize Grounded Clinical Explanations & Verify Numerical Consistency
@@ -329,7 +345,9 @@ class NutriAgent:
         transport_mode: str = "walking",
         fit_access_token: Optional[str] = None,
         live_telemetry: Optional[Dict[str, Any]] = None,
-        wearable_provider: str = "google_fit"
+        wearable_provider: str = "google_fit",
+        excluded_categories: Optional[List[str]] = None,
+        explicit_convenience_request: bool = False
     ) -> Dict[str, Any]:
         """
         Multi-turn ChatGPT-style Conversational Agent Entrypoint.
@@ -358,7 +376,53 @@ class NutriAgent:
             f"🔍 **意圖解析 (Intent NLU)**：判定意圖為 `{intent_info['intent']}`｜時段 `{effective_meal_type}`｜交通 `{t_meta['icon']} {t_meta['label']}`｜搜尋半徑 `{radius_km} km`"
         )
 
-        # If user message is feedback on previous recommendation, update weights first
+        # Update persistent session store/category exclusions from natural language (e.g., '不要超商')
+        for ex_cat in intent_info.get("excluded_categories", []):
+            self.session_excluded_categories.add(ex_cat)
+        for in_cat in intent_info.get("included_categories", []):
+            self.session_excluded_categories.discard(in_cat)
+
+        effective_excluded = set(self.session_excluded_categories) | set(excluded_categories or [])
+        for in_cat in intent_info.get("included_categories", []):
+            effective_excluded.discard(in_cat)
+
+        explicit_conv = explicit_convenience_request or (
+            "便利商店" in intent_info.get("included_categories", [])
+            and "便利商店" not in effective_excluded
+        )
+
+        # If user is confirming/accepting a recommended meal, return clean confirmation + Maps link without re-recommending!
+        if intent_info["intent"] == "feedback" and intent_info.get("feedback_type") == "accept" and self.last_recommended_meals:
+            chosen = next(
+                (m for m in self.last_recommended_meals if m["dish_name"] in user_message),
+                self.last_recommended_meals[0]
+            )
+            fb_info = self.handle_user_feedback(chosen["meal_id"], "accept")
+            t_label = chosen.get("transport_label", "步行")
+            t_min = chosen.get("travel_time_min", chosen.get("walking_time_min", 5))
+            reply_text = (
+                f"太棒了！已幫你選定 **【{chosen['dish_name']}】**（{chosen['store_name']}，{t_label}約 {t_min} 分鐘，"
+                f"{chosen['calories_kcal']} kcal｜蛋白質 {chosen['protein_g']}g｜鈉 {chosen['sodium_mg']}mg）。\n"
+                "點擊下方按鈕即可直接開啟 Google 地圖導航，祝你用餐愉快！"
+            )
+            self.conversation_history.append({"role": "user", "content": user_message})
+            self.conversation_history.append({"role": "assistant", "content": reply_text})
+            return {
+                "status": "success",
+                "action": "meal_selected",
+                "selected_meal": chosen,
+                "reply": reply_text,
+                "intent_info": intent_info,
+                "reasoning_trace": reasoning_trace,
+                "feedback_update": fb_info,
+                "active_allergens": effective_allergens,
+                "recommendations": [],
+                "order_tips": [],
+                "gemini_configured": self.drl.is_gemini_configured,
+                "gemini_model": self.drl.model_name
+            }
+
+        # If user message is non-accept feedback on previous recommendation, update weights first
         feedback_update_info = None
         if intent_info["intent"] == "feedback" and intent_info.get("feedback_type") and self.last_recommended_meals:
             fb_type = intent_info["feedback_type"]
@@ -382,7 +446,9 @@ class NutriAgent:
             transport_mode=transport_mode,
             fit_access_token=fit_access_token,
             live_telemetry=live_telemetry,
-            wearable_provider=wearable_provider
+            wearable_provider=wearable_provider,
+            excluded_categories=sorted(effective_excluded),
+            explicit_convenience_request=explicit_conv
         )
 
         budget = rec_result["metabolic_budget"]

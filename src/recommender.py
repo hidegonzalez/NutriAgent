@@ -366,10 +366,61 @@ class GeminiRecommender(BaseRecommender):
 
         return np.array([calories, protein_ratio, fat_ratio, sodium_norm, is_clean, is_savory], dtype=np.float32)
 
+    CATEGORY_KEYWORDS: Dict[str, List[str]] = {
+        "便利商店": ["超商", "便利商店", "7-11", "7-eleven", "全家", "萊爾富", "ok超商", "小七", "超商鮮食"],
+        "連鎖便當": ["傳統便當", "排骨便當", "梁社漢"],
+        "健康鍋物": ["火鍋", "涮涮鍋", "鍋物", "小火鍋"],
+        "越式料理": ["河粉", "越式", "越南", "湯麵"],
+        "美式輕食": ["潛艇堡", "subway", "三明治"],
+        "日式定食": ["日式", "定食", "大戶屋"],
+        "日式丼飯": ["丼飯", "牛丼", "sukiya", "すき家"],
+        "健康餐盒": ["健康餐盒", "水煮餐", "舒肥餐盒"],
+        "夏威夷拌飯": ["波奇", "poke", "夏威夷"],
+        "輕食咖啡館": ["咖啡館", "咖啡廳", "路易莎", "溫沙拉"],
+    }
+
+    NEGATION_TRIGGERS: List[str] = [
+        "不要再", "不要", "不吃", "不想吃", "不想去", "別推", "別再",
+        "非", "排除", "避開", "除了", "不推", "討厭", "別給我", "換掉"
+    ]
+
+    @classmethod
+    def _extract_category_preferences(cls, msg_lower: str) -> Tuple[List[str], List[str]]:
+        """
+        Parse negative exclusions (e.g. '不要超商', '不想吃便利商店', '非超商') and
+        explicit positive inclusions (e.g. '附近超商推薦', '想吃火鍋') without false positives.
+        """
+        excluded: List[str] = []
+        included: List[str] = []
+
+        neg_pattern = "|".join(re.escape(t) for t in cls.NEGATION_TRIGGERS)
+        for cat, keywords in cls.CATEGORY_KEYWORDS.items():
+            is_excluded = False
+            is_mentioned = False
+            for kw in keywords:
+                kw_l = kw.lower()
+                if kw_l not in msg_lower:
+                    continue
+                is_mentioned = True
+                # Check negation prefix within 0..8 chars before keyword, or suffix like "超商不要" / "超商膩了"
+                if re.search(rf"(?:{neg_pattern})[\u4e00-\u9fff\w\s]{{0,8}}{re.escape(kw_l)}", msg_lower):
+                    is_excluded = True
+                    break
+                if re.search(rf"{re.escape(kw_l)}[\u4e00-\u9fff\w\s]{{0,3}}(?:不要|不吃|膩了|先不要|免了|除外)", msg_lower):
+                    is_excluded = True
+                    break
+
+            if is_excluded:
+                excluded.append(cat)
+            elif is_mentioned:
+                included.append(cat)
+
+        return excluded, included
+
     def predict_preference_score(self, state: np.ndarray, action: np.ndarray, meal: Optional[Dict[str, Any]] = None, user_query: str = "") -> float:
         """
         Compute contextual preference score (replacing neural network Q-value) using learned
-        flavor weights [light_clean, bento_savory, high_protein] and semantic query matching.
+        flavor weights [light_clean, bento_savory, high_protein] and negation-aware semantic matching.
         """
         w_clean, w_savory, w_protein = float(state[5]), float(state[6]), float(state[7])
         is_clean, is_savory = float(action[4]), float(action[5])
@@ -382,33 +433,45 @@ class GeminiRecommender(BaseRecommender):
         flavor_match = ((w_clean * is_clean) + (w_savory * is_savory)) / denom
         base_pref = (0.45 * flavor_match) + (0.25 * w_protein * prot_density) + (0.30 * cal_proximity)
 
-        # Semantic query boost if user specified a craving in natural language
+        # Semantic query boost (negation-aware!)
         query_boost = 0.0
-        if user_query and meal:
-            q = user_query.lower()
-            dish = meal.get("dish_name", "").lower()
-            cat = meal.get("store_category", "").lower()
-            cuisine = meal.get("cuisine_type", "").lower()
-            tags_str = " ".join(meal.get("tags", [])).lower()
+        if meal:
+            cat = meal.get("store_category", "")
+            q = (user_query or "").lower()
+            excluded_cats, included_cats = self._extract_category_preferences(q) if q else ([], [])
 
-            if any(k in q for k in ["清淡", "輕食", "健康", "水煮", "舒肥", "低卡", "清爽"]) and is_clean > 0.5:
-                query_boost += 0.25
-            if any(k in q for k in ["低碳", "減醣", "低醣", "少飯"]) and meal.get("carbohydrates_g", 60) <= 40:
-                query_boost += 0.30
-            if any(k in q for k in ["低油", "低脂", "不油", "少油"]) and meal.get("fat_g", 20) <= 12:
-                query_boost += 0.30
-            if any(k in q for k in ["便當", "滷", "傳統", "台式", "飯"]) and ("便當" in cat or "便當" in dish or "飯" in dish):
-                query_boost += 0.20
-            if any(k in q for k in ["高蛋白", "增肌", "重訓", "運動", "雞胸"]) and meal.get("protein_g", 0) >= 30:
-                query_boost += 0.25
-            if any(k in q for k in ["超商", "7-11", "全家", "便利商店", "趕時間"]) and "便利商店" in cat:
-                query_boost += 0.25
-            if any(k in q for k in ["潛艇堡", "subway", "三明治", "麵包"]) and "潛艇堡" in dish:
-                query_boost += 0.30
-            if any(k in q for k in ["魚", "鯛魚", "海鮮"]) and ("魚" in dish or "海鮮" in cuisine):
-                query_boost += 0.25
-            if any(k in q for k in ["辣", "椒麻"]) and ("椒麻" in dish or "spicy" in meal.get("flavor_profile", "")):
-                query_boost += 0.25
+            # Gentle tie-breaker favoring real sit-down/fresh dining over convenience stores unless requested
+            if cat == "便利商店" and "便利商店" not in included_cats and "趕時間" not in q:
+                query_boost -= 0.08
+            if cat in excluded_cats:
+                query_boost -= 0.80
+            elif cat in included_cats:
+                query_boost += 0.28
+
+            if q:
+                dish = meal.get("dish_name", "").lower()
+                cuisine = meal.get("cuisine_type", "").lower()
+
+                if any(k in q for k in ["清淡", "輕食", "健康", "水煮", "舒肥", "低卡", "清爽"]) and is_clean > 0.5:
+                    query_boost += 0.22
+                if any(k in q for k in ["低碳", "減醣", "低醣", "少飯"]) and meal.get("carbohydrates_g", 60) <= 48:
+                    query_boost += 0.26
+                if any(k in q for k in ["低油", "低脂", "不油", "少油"]) and meal.get("fat_g", 20) <= 12:
+                    query_boost += 0.26
+                if any(k in q for k in ["高蛋白", "增肌", "重訓", "運動", "雞胸"]) and meal.get("protein_g", 0) >= 30:
+                    query_boost += 0.22
+                if "趕時間" in q and cat == "便利商店" and "便利商店" not in excluded_cats:
+                    query_boost += 0.22
+                if any(k in q for k in ["鍋", "熱湯", "涮涮鍋"]) and "鍋" in (cat + dish):
+                    query_boost += 0.28
+                if any(k in q for k in ["河粉", "麵", "湯麵", "越式"]) and ("河粉" in dish or "越式" in cat or "麵" in dish):
+                    query_boost += 0.28
+                if any(k in q for k in ["波奇", "poke", "夏威夷", "沙拉"]) and ("波奇" in dish or "沙拉" in dish or "夏威夷" in cat):
+                    query_boost += 0.28
+                if any(k in q for k in ["魚", "鯛魚", "海鮮"]) and ("魚" in dish or "海鮮" in cuisine) and "不要魚" not in q and "不吃魚" not in q:
+                    query_boost += 0.24
+                if any(k in q for k in ["辣", "椒麻"]) and ("椒麻" in dish or "spicy" in meal.get("flavor_profile", "")) and "不辣" not in q:
+                    query_boost += 0.24
 
         return float(np.clip(base_pref + query_boost, 0.0, 1.2))
 
@@ -511,6 +574,69 @@ class GeminiRecommender(BaseRecommender):
 
         return sorted(ranked, key=lambda x: x["composite_score"], reverse=True)
 
+    @staticmethod
+    def select_diverse_top_k(
+        ranked_meals: List[Dict[str, Any]],
+        k: int = 3,
+        allow_multiple_convenience: bool = False
+    ) -> List[Dict[str, Any]]:
+        """
+        Select Top-K recommendations with store/category diversity so users receive varied
+        dining choices instead of multiple convenience-store items by default.
+        """
+        if len(ranked_meals) <= k:
+            return ranked_meals
+
+        selected: List[Dict[str, Any]] = []
+        used_stores: set = set()
+        used_categories: set = set()
+        conv_count = 0
+        max_conv = k if allow_multiple_convenience else 1
+
+        # Pass 1: pick highest-scoring items with distinct store & category and convenience-store cap
+        for m in ranked_meals:
+            if len(selected) >= k:
+                break
+            cat = m.get("store_category", "")
+            store = m.get("store_name", "")
+            if cat == "便利商店" and conv_count >= max_conv:
+                continue
+            if store in used_stores or cat in used_categories:
+                continue
+            selected.append(m)
+            used_stores.add(store)
+            used_categories.add(cat)
+            if cat == "便利商店":
+                conv_count += 1
+
+        # Pass 2: relax category uniqueness (keep store distinct + convenience cap)
+        if len(selected) < k:
+            selected_ids = {m["meal_id"] for m in selected}
+            for m in ranked_meals:
+                if len(selected) >= k:
+                    break
+                if m["meal_id"] in selected_ids:
+                    continue
+                cat = m.get("store_category", "")
+                if cat == "便利商店" and conv_count >= max_conv:
+                    continue
+                selected.append(m)
+                selected_ids.add(m["meal_id"])
+                if cat == "便利商店":
+                    conv_count += 1
+
+        # Pass 3: fill any remaining slots if pool is small
+        if len(selected) < k:
+            selected_ids = {m["meal_id"] for m in selected}
+            for m in ranked_meals:
+                if len(selected) >= k:
+                    break
+                if m["meal_id"] not in selected_ids:
+                    selected.append(m)
+                    selected_ids.add(m["meal_id"])
+
+        return selected
+
     def update_online(self, state: np.ndarray, action: np.ndarray, reward: float, feedback_type: str) -> float:
         """
         Algorithm 3: Online Preference Update (Human-in-the-Loop).
@@ -558,16 +684,18 @@ class GeminiRecommender(BaseRecommender):
         if any(w in msg_lower for w in ["太油", "太鹹", "重鹹", "油膩", "清淡一點", "換清淡"]):
             intent = "feedback"
             feedback_type = "too_oily"
-        elif any(w in msg_lower for w in ["採納", "就決定吃", "選第一個", "就吃這個", "接受推薦"]):
+        elif any(w in msg_lower for w in ["採納", "就決定吃", "決定吃", "選第一個", "就吃這個", "選這個", "就吃【", "接受推薦"]):
             intent = "feedback"
             feedback_type = "accept"
-        elif any(w in msg_lower for w in ["換一家", "換別的", "不喜歡", "跳過", "還有別的嗎"]) and len(msg) <= 15:
+        elif any(w in msg_lower for w in ["換一家", "換別的", "換別家", "不喜歡", "跳過", "還有別的嗎"]) and len(msg) <= 15:
             intent = "feedback"
             feedback_type = "skip"
         elif any(w in msg_lower for w in ["為什麼", "為何", "原因", "被剔除", "可以吃嗎", "能吃嗎"]) and any(
             d in msg_lower for d in ["排骨", "麻辣", "火鍋", "魚皮", "海鮮粥", "燴飯", "麻醬", "牛丼"]
         ):
             intent = "explain_violation"
+
+        excluded_categories, included_categories = self._extract_category_preferences(msg_lower)
 
         meal_type = None
         if any(w in msg_lower for w in ["早餐", "早上", "晨間", "breakfast"]):
@@ -625,6 +753,8 @@ class GeminiRecommender(BaseRecommender):
             "location_coords": location_coords,
             "location_label": location_label,
             "detected_allergens": detected_allergens,
+            "excluded_categories": excluded_categories,
+            "included_categories": included_categories,
             "raw_query": msg
         }
 
@@ -655,12 +785,13 @@ class GeminiRecommender(BaseRecommender):
                 f"{turn['role']}: {turn['content']}" for turn in conversation_history[-4:]
             )
             system_inst = (
-                "你是 NutriAgent（智動食健），一位結合穿戴式 IoT 生理數據與臨床營養學規則 (2025 AHA/ACC 高血壓、"
-                "ADA 2026 糖尿病、2020 ACR 痛風、TFDA 11類過敏原) 的專業對話式飲食決策 AI Agent。\n"
+                "你是 NutriAgent，一位親切、專業的隨身外食營養顧問。\n"
                 "【絕對鐵則】：\n"
                 "1. 你提及的任何餐點名稱、熱量 (kcal)、蛋白質 (g)、脂肪 (g)、鈉含量 (mg)、價格 (NT$)、距離 (km) "
-                "必須 100% 一字不差引用下方提供的資料庫 JSON 數值，絕對不可自行捏造或四捨五入改變數值。\n"
-                "2. 語氣親切、專業、條理分明（可使用 Markdown 重點標示），像 ChatGPT 營養師一樣自然對話並主動關心使用者。"
+                "必須 100% 一字不差引用下方提供的 JSON 數值，絕對不可自行捏造或改變數值。\n"
+                "2. 不要使用工程或系統內部術語（例如不要講『臨床資料庫』『硬閘門』『CVR』『AVR』『阻尼係數』『演算法』）。\n"
+                "3. 回覆請精簡自然（約 3–5 句重點摘要即可，因為下方卡片已經列出各道餐點完整資訊與 Google 地圖按鈕），"
+                "點出為何這幾道適合對方今天的熱量預算與需求即可。"
             )
             context_payload = {
                 "user_name": user_profile.get("name"),

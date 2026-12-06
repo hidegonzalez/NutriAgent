@@ -3,7 +3,8 @@ NutriAgent - Spatial LBS & Real-Time OpenStreetMap Restaurant Retrieval Engine
 Module: src/spatial_lbs.py
 Description: Performs geospatial indexing, Haversine distance calculations,
 user-configurable search radius & transport mode ETA estimation (walking/ubike/scooter/driving),
-and real-time OpenStreetMap (Overpass API) nearby store discovery across Taiwan.
+real-time OpenStreetMap (Overpass API) nearby restaurant discovery across Taiwan,
+and Google Maps deep-link generation for 1-tap navigation.
 """
 
 import math
@@ -24,10 +25,10 @@ class SpatialLBSEngine:
     """
 
     TRANSPORT_MODES: Dict[str, Dict[str, Any]] = {
-        "walking": {"label": "步行", "icon": "🚶", "min_per_km": 12.0},
-        "ubike": {"label": "騎車/YouBike", "icon": "🚲", "min_per_km": 4.0},
-        "scooter": {"label": "機車", "icon": "🛵", "min_per_km": 2.0},
-        "driving": {"label": "開車", "icon": "🚗", "min_per_km": 1.8},
+        "walking": {"label": "步行", "icon": "🚶", "min_per_km": 12.0, "gmaps_mode": "walking"},
+        "ubike": {"label": "騎車/YouBike", "icon": "🚲", "min_per_km": 4.0, "gmaps_mode": "bicycling"},
+        "scooter": {"label": "機車", "icon": "🛵", "min_per_km": 2.0, "gmaps_mode": "driving"},
+        "driving": {"label": "開車", "icon": "🚗", "min_per_km": 1.8, "gmaps_mode": "driving"},
     }
 
     PRESET_LOCATIONS = {
@@ -40,14 +41,33 @@ class SpatialLBSEngine:
         "https://overpass-api.de/api/interpreter",
     ]
 
+    # Ordered with real restaurants/dining categories BEFORE convenience stores
     CHAIN_BRAND_RULES: List[Tuple[str, List[str], str]] = [
+        ("POKE_", ["poke", "波奇", "夏威夷拌飯", "夏威夷"], "夏威夷拌飯"),
+        ("FIT_", ["能量小姐", "健康餐", "水煮", "舒肥", "輕食", "沙拉", "給力盒子", "肌肉海灘", "享健康", "餐盒", "低卡"], "健康餐盒"),
+        ("HOT_", ["涮涮鍋", "小火鍋", "石二鍋", "錢都", "鍋物", "火鍋", "築間", "肉多多", "hotpot"], "健康鍋物"),
+        ("NOO_", ["越南", "河粉", "越式", "pho", "麵館", "麵食", "麵店", "牛肉麵", "陽春麵", "拉麵", "noodle"], "越式料理"),
+        ("JPN_", ["大戶屋", "定食", "日本料理", "日式", "居酒屋", "勝博殿", "壽司", "彌生軒", "japanese"], "日式定食"),
+        ("CAFE_", ["路易莎", "louisa", "星巴克", "starbucks", "cama", "咖啡", "早午餐", "brunch", "cafe"], "輕食咖啡館"),
+        ("SUB_", ["subway", "賽百味", "潛艇堡", "三明治"], "美式輕食"),
+        ("LSH_", ["梁社漢", "悟饕", "池上", "排骨", "便當", "雞肉飯", "燒臘", "自助餐"], "連鎖便當"),
+        ("SUK_", ["sukiya", "すき家", "吉野家", "松屋", "丼飯"], "日式丼飯"),
         ("711_", ["7-eleven", "7-11", "統一超商", "seven-eleven", "seven eleven"], "便利商店"),
         ("FM_", ["familymart", "family mart", "全家"], "便利商店"),
-        ("SUB_", ["subway", "賽百味", "潛艇堡"], "美式輕食"),
-        ("LSH_", ["梁社漢", "悟饕", "池上", "排骨", "便當"], "連鎖便當"),
-        ("SUK_", ["sukiya", "すき家", "吉野家", "松屋"], "日式丼飯"),
-        ("FIT_", ["能量小姐", "健康餐", "水煮", "舒肥", "輕食", "沙拉", "poke", "波奇", "給力盒子", "肌肉海灘", "享健康"], "健康餐盒"),
     ]
+
+    FALLBACK_STORE_META: Dict[str, Dict[str, Any]] = {
+        "FIT_": {"label_tpl": "健康輕食餐盒 ({area}周邊)", "maps_kw": "健康餐盒", "dist_km": 0.50},
+        "POKE_": {"label_tpl": "夏威夷波奇拌飯 ({area}周邊)", "maps_kw": "夏威夷拌飯 Poke", "dist_km": 0.55},
+        "HOT_": {"label_tpl": "日式昆布個人涮涮鍋 ({area}周邊)", "maps_kw": "涮涮鍋", "dist_km": 0.60},
+        "NOO_": {"label_tpl": "越式清燉河粉料理 ({area}周邊)", "maps_kw": "越南河粉", "dist_km": 0.55},
+        "JPN_": {"label_tpl": "日式定食專賣 ({area}周邊)", "maps_kw": "日式定食", "dist_km": 0.65},
+        "CAFE_": {"label_tpl": "輕食咖啡館 ({area}周邊)", "maps_kw": "路易莎咖啡 輕食", "dist_km": 0.50},
+        "LSH_": {"label_tpl": "連鎖台式便當 ({area}周邊)", "maps_kw": "梁社漢排骨 便當", "dist_km": 0.60},
+        "SUB_": {"label_tpl": "Subway 潛艇堡 ({area}周邊)", "maps_kw": "Subway 潛艇堡", "dist_km": 0.70},
+        "711_": {"label_tpl": "7-Eleven ({area}鄰近門市)", "maps_kw": "7-Eleven", "dist_km": 0.45},
+        "FM_": {"label_tpl": "全家便利商店 ({area}鄰近門市)", "maps_kw": "全家便利商店", "dist_km": 0.48},
+    }
 
     def __init__(self, catalog_path: Optional[str] = None):
         target_path = Path(catalog_path) if catalog_path else DEFAULT_CATALOG_PATH
@@ -64,6 +84,59 @@ class SpatialLBSEngine:
     def estimate_travel_minutes(cls, dist_km: float, transport_mode: str = "walking") -> int:
         meta = cls.get_transport_meta(transport_mode)
         return max(1, int(round(dist_km * meta["min_per_km"])))
+
+    @classmethod
+    def build_maps_links(
+        cls,
+        meal_dict: Dict[str, Any],
+        transport_mode: str = "walking",
+        area_name: str = "",
+        maps_keyword: str = ""
+    ) -> Dict[str, str]:
+        """
+        Build mobile-friendly Google Maps deep links:
+        - Exact coordinates (local_catalog / osm_live): direct turn-by-turn directions (`maps/dir`)
+          plus place search URL (`maps/search`).
+        - Area nearby fallback (chain_standard_nearby): Google Maps nearby store search
+          (`maps/search/?api=1&query=<area>+<keyword>`) so users see real stores with ratings & navigate.
+        """
+        meta = cls.get_transport_meta(transport_mode)
+        gmaps_mode = meta.get("gmaps_mode", "walking")
+        lbs_source = meal_dict.get("lbs_source", "local_catalog")
+        coords = meal_dict.get("coordinates") or {}
+        lat = coords.get("lat")
+        lon = coords.get("lon")
+        store_name = str(meal_dict.get("store_name", "")).strip()
+
+        if lbs_source == "chain_standard_nearby":
+            kw = maps_keyword or meal_dict.get("store_category") or store_name
+            query_str = f"{area_name} {kw}".strip() if area_name and area_name != "您所在商圈" else kw
+            search_url = f"https://www.google.com/maps/search/?api=1&query={urllib.parse.quote(query_str)}"
+            return {
+                "maps_url": search_url,
+                "maps_search_url": search_url,
+                "maps_label": "在 Google 地圖找附近店家",
+            }
+
+        if lat is not None and lon is not None:
+            dir_url = (
+                f"https://www.google.com/maps/dir/?api=1"
+                f"&destination={lat},{lon}&travelmode={gmaps_mode}"
+            )
+            search_q = store_name or f"{lat},{lon}"
+            search_url = f"https://www.google.com/maps/search/?api=1&query={urllib.parse.quote(search_q)}"
+            return {
+                "maps_url": dir_url,
+                "maps_search_url": search_url,
+                "maps_label": "開啟 Google 地圖導航",
+            }
+
+        fallback_url = f"https://www.google.com/maps/search/?api=1&query={urllib.parse.quote(store_name or '健康餐盒')}"
+        return {
+            "maps_url": fallback_url,
+            "maps_search_url": fallback_url,
+            "maps_label": "開啟 Google 地圖",
+        }
 
     @staticmethod
     def haversine_distance(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -85,15 +158,15 @@ class SpatialLBSEngine:
         radius_m: int = 1200,
         transport_mode: str = "walking"
     ) -> List[Dict[str, Any]]:
-        """Query OpenStreetMap Overpass API for real stores within radius_m."""
+        """Query OpenStreetMap Overpass API for real restaurants, cafes, and stores within radius_m."""
         clamped_m = max(300, min(int(radius_m), 10000))
         query = f"""
         [out:json][timeout:4];
         (
+          node["amenity"~"restaurant|fast_food|cafe"](around:{clamped_m},{user_lat},{user_lon});
           node["shop"="convenience"](around:{clamped_m},{user_lat},{user_lon});
-          node["amenity"~"restaurant|fast_food"](around:{clamped_m},{user_lat},{user_lon});
         );
-        out 40;
+        out 60;
         """
         data = urllib.parse.urlencode({"data": query}).encode("utf-8")
 
@@ -104,7 +177,7 @@ class SpatialLBSEngine:
                     data=data,
                     headers={
                         "Content-Type": "application/x-www-form-urlencoded",
-                        "User-Agent": "NutriAgent/2.0 (IoT Dietary Decision Agent)"
+                        "User-Agent": "NutriAgent/2.4 (IoT Dietary Decision Agent)"
                     },
                     method="POST"
                 )
@@ -149,7 +222,7 @@ class SpatialLBSEngine:
             url = f"https://nominatim.openstreetmap.org/reverse?format=json&lat={user_lat}&lon={user_lon}&zoom=14"
             req = urllib.request.Request(
                 url,
-                headers={"User-Agent": "NutriAgent/2.0", "Accept-Language": "zh-TW"}
+                headers={"User-Agent": "NutriAgent/2.4", "Accept-Language": "zh-TW"}
             )
             with urllib.request.urlopen(req, timeout=4) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
@@ -170,11 +243,20 @@ class SpatialLBSEngine:
         for prefix, keywords, _ in self.CHAIN_BRAND_RULES:
             if any(kw in haystack for kw in keywords):
                 return prefix
+        if place.get("amenity") == "cafe":
+            return "CAFE_"
         if place.get("shop") == "convenience":
             return "711_"
         return None
 
-    def _decorate_transport(self, meal_dict: Dict[str, Any], dist_km: float, transport_mode: str) -> Dict[str, Any]:
+    def _decorate_transport(
+        self,
+        meal_dict: Dict[str, Any],
+        dist_km: float,
+        transport_mode: str,
+        area_name: str = "",
+        maps_keyword: str = ""
+    ) -> Dict[str, Any]:
         meta = self.get_transport_meta(transport_mode)
         meal_dict["distance_km"] = dist_km
         meal_dict["walking_time_min"] = self.estimate_travel_minutes(dist_km, "walking")
@@ -182,6 +264,13 @@ class SpatialLBSEngine:
         meal_dict["transport_mode"] = transport_mode
         meal_dict["transport_label"] = meta["label"]
         meal_dict["transport_icon"] = meta["icon"]
+        links = self.build_maps_links(
+            meal_dict,
+            transport_mode=transport_mode,
+            area_name=area_name,
+            maps_keyword=maps_keyword
+        )
+        meal_dict.update(links)
         return meal_dict
 
     def _build_live_candidates_from_osm(
@@ -192,12 +281,13 @@ class SpatialLBSEngine:
         transport_mode: str = "walking"
     ) -> List[Dict[str, Any]]:
         """
-        Search real nearby stores via OpenStreetMap Overpass API within user-selected radius_km
-        and bind real store names & exact distances/ETAs to verified nutrition catalog items.
+        Search real nearby restaurants & stores via OpenStreetMap Overpass API within user-selected
+        radius_km and bind real store names, exact distances/ETAs, and Google Maps navigation links.
+        Ensures rich non-convenience restaurant coverage even when Overpass has sparse local tagging.
         """
         radius_m = int(max(0.5, min(radius_km, 10.0)) * 1000)
         places = self._query_overpass_stores(user_lat, user_lon, radius_m=radius_m, transport_mode=transport_mode)
-        if len(places) < 4 and radius_m < 2500:
+        if len(places) < 6 and radius_m < 2500:
             places = self._query_overpass_stores(user_lat, user_lon, radius_m=2500, transport_mode=transport_mode)
 
         self.last_live_places = places[:15]
@@ -221,27 +311,31 @@ class SpatialLBSEngine:
                     self._decorate_transport(m_copy, nearest_store["distance_km"], transport_mode)
                     dynamic_candidates.append(m_copy)
 
-        if len(dynamic_candidates) < 4:
+        # Ensure rich non-convenience restaurant diversity even if OSM only returned convenience stores
+        non_conv_matched = [p for p in matched_brands if p not in ("711_", "FM_")]
+        if len(non_conv_matched) < 4:
             area_name = self._reverse_geocode_area(user_lat, user_lon)
             if not matched_brands:
                 self.last_search_source = "chain_standard_fallback"
-            fallback_prefixes = ["711_", "FM_", "FIT_"]
-            for prefix in fallback_prefixes:
+            fallback_order = ["FIT_", "POKE_", "HOT_", "NOO_", "JPN_", "CAFE_", "LSH_", "SUB_", "711_", "FM_"]
+            for prefix in fallback_order:
                 if prefix in matched_brands:
                     continue
+                meta = self.FALLBACK_STORE_META[prefix]
                 templates = [m for m in self.catalog if m["meal_id"].startswith(prefix)]
-                default_label = {
-                    "711_": f"7-Eleven ({area_name}鄰近門市)",
-                    "FM_": f"全家便利商店 ({area_name}鄰近門市)",
-                    "FIT_": f"健康輕食餐盒 ({area_name}周邊推薦)"
-                }[prefix]
-                est_dist = min(radius_km, {"711_": 0.35, "FM_": 0.45, "FIT_": 0.80}[prefix])
+                est_dist = min(radius_km, meta["dist_km"])
                 for tpl in templates:
                     m_copy = tpl.copy()
-                    m_copy["store_name"] = default_label
+                    m_copy["store_name"] = meta["label_tpl"].format(area=area_name)
                     m_copy["coordinates"] = {"lat": user_lat, "lon": user_lon}
                     m_copy["lbs_source"] = "chain_standard_nearby"
-                    self._decorate_transport(m_copy, round(est_dist, 3), transport_mode)
+                    self._decorate_transport(
+                        m_copy,
+                        round(est_dist, 3),
+                        transport_mode,
+                        area_name=area_name,
+                        maps_keyword=meta["maps_kw"]
+                    )
                     dynamic_candidates.append(m_copy)
 
         return sorted(dynamic_candidates, key=lambda x: x["distance_km"])
@@ -256,7 +350,7 @@ class SpatialLBSEngine:
     ) -> List[Dict[str, Any]]:
         """
         Retrieve all available meals within user-configured radius_km, augmenting each
-        candidate with Haversine distance and transport-mode-specific ETA.
+        candidate with Haversine distance, transport-mode ETA, and Google Maps link.
         """
         candidates = []
         for meal in self.catalog:

@@ -271,6 +271,87 @@ class TestNutriAgent(unittest.TestCase):
         self.assertEqual(m2["activity_level"], "high_active")
         self.assertTrue(m2["plausibility_passed"])
 
+    def test_15_exclude_convenience_stores_and_diversity(self):
+        """Verify '不要超商' deterministically excludes all convenience stores and persists across turns."""
+        fresh_agent = NutriAgent()
+        p_healthy = self.profiles["P_005_HEALTHY_SEDENTARY"]
+
+        # Turn 1: User says '不要超商'
+        res1 = fresh_agent.chat(
+            user_message="不要超商，想吃低碳低油高蛋白",
+            user_profile=p_healthy,
+            user_lat=25.0135,
+            user_lon=121.5342
+        )
+        self.assertEqual(res1["status"], "success")
+        self.assertIn("便利商店", res1["intent_info"]["excluded_categories"])
+        self.assertNotIn("便利商店", res1["intent_info"]["included_categories"])
+        self.assertGreater(len(res1["recommendations"]), 0)
+        for meal in res1["recommendations"]:
+            self.assertNotEqual(meal["store_category"], "便利商店")
+            self.assertTrue(meal.get("maps_url", "").startswith("https://www.google.com/maps/"))
+
+        # Turn 2: Follow-up message still remembers '不要超商'
+        res2 = fresh_agent.chat(
+            user_message="換別家看看",
+            user_profile=p_healthy,
+            user_lat=25.0135,
+            user_lon=121.5342
+        )
+        self.assertGreater(len(res2["recommendations"]), 0)
+        for meal in res2["recommendations"]:
+            self.assertNotEqual(meal["store_category"], "便利商店")
+
+        # Default session without explicit convenience request caps convenience stores to <= 1 in Top-3
+        default_agent = NutriAgent()
+        res_def = default_agent.run_recommendation(
+            user_profile=p_healthy,
+            user_lat=25.0135,
+            user_lon=121.5342
+        )
+        conv_count = sum(1 for m in res_def["recommendations"] if m.get("store_category") == "便利商店")
+        self.assertLessEqual(conv_count, 1)
+
+    def test_16_accept_meal_returns_selected_without_rerecommendation(self):
+        """Verify selecting a recommended meal confirms it with a Maps URL and does NOT re-recommend."""
+        fresh_agent = NutriAgent()
+        p_healthy = self.profiles["P_005_HEALTHY_SEDENTARY"]
+        res1 = fresh_agent.chat(
+            user_message="推薦附近餐廳",
+            user_profile=p_healthy,
+            user_lat=25.0135,
+            user_lon=121.5342
+        )
+        chosen_dish = res1["recommendations"][0]["dish_name"]
+        res2 = fresh_agent.chat(
+            user_message=f"就吃【{chosen_dish}】",
+            user_profile=p_healthy,
+            user_lat=25.0135,
+            user_lon=121.5342
+        )
+        self.assertEqual(res2["status"], "success")
+        self.assertEqual(res2.get("action"), "meal_selected")
+        self.assertEqual(res2["selected_meal"]["dish_name"], chosen_dish)
+        self.assertTrue(res2["selected_meal"]["maps_url"].startswith("https://www.google.com/maps/"))
+        self.assertEqual(len(res2["recommendations"]), 0)
+
+    def test_17_google_maps_links_exact_vs_area_fallback(self):
+        """Verify exact coordinates generate maps/dir links while area fallback generates maps/search links."""
+        exact_links = SpatialLBSEngine.build_maps_links(
+            {"store_name": "能量小姐 台大店", "lbs_source": "local_catalog", "coordinates": {"lat": 25.015, "lon": 121.536}},
+            transport_mode="walking"
+        )
+        self.assertIn("google.com/maps/dir/?api=1&destination=25.015,121.536&travelmode=walking", exact_links["maps_url"])
+
+        area_links = SpatialLBSEngine.build_maps_links(
+            {"store_name": "健康輕食餐盒 (新竹縣竹北市周邊)", "store_category": "健康餐盒", "lbs_source": "chain_standard_nearby", "coordinates": {"lat": 24.83, "lon": 121.01}},
+            transport_mode="walking",
+            area_name="新竹縣竹北市",
+            maps_keyword="健康餐盒"
+        )
+        self.assertIn("google.com/maps/search/?api=1&query=", area_links["maps_url"])
+        self.assertNotIn("24.83,121.01", area_links["maps_url"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -532,7 +532,38 @@ HTML_TEMPLATE = r"""
             background: rgba(255, 255, 255, 0.05);
             color: var(--text);
         }
-        .c-accept { background: rgba(16, 185, 129, 0.18); border-color: rgba(16, 185, 129, 0.45); color: #6ee7b7; }
+        .c-accept { background: rgba(16, 185, 129, 0.22); border-color: rgba(16, 185, 129, 0.55); color: #6ee7b7; }
+        .card-map-link {
+            color: #38bdf8;
+            text-decoration: none;
+            font-weight: 600;
+            margin-left: 6px;
+            white-space: nowrap;
+        }
+        .selected-meal-card {
+            background: rgba(16, 185, 129, 0.08);
+            border: 1.5px solid rgba(16, 185, 129, 0.5);
+            border-radius: 13px;
+            padding: 13px;
+            margin-top: 4px;
+        }
+        .maps-cta-btn {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            width: 100%;
+            margin-top: 10px;
+            padding: 11px 14px;
+            border-radius: 10px;
+            background: linear-gradient(135deg, #10b981, #0284c7);
+            color: #fff;
+            font-size: 14px;
+            font-weight: 700;
+            text-decoration: none;
+            text-align: center;
+        }
+        .maps-cta-btn:active { opacity: 0.9; }
 
         /* Bottom Chat Input Dock */
         .input-dock {
@@ -817,6 +848,9 @@ HTML_TEMPLATE = r"""
                             <option value="dinner">晚餐</option>
                         </select>
                     </div>
+                    <label class="allergen-item" style="margin-bottom: 8px;">
+                        <input type="checkbox" id="chkExcludeConv" onchange="refreshSummaryBar()"> 🚫 不推薦超商（只找餐廳／餐盒）
+                    </label>
                     <input type="hidden" id="inpLat" value="25.0135">
                     <input type="hidden" id="inpLon" value="121.5342">
                     <div id="locStatusMsg" style="font-size: 11.5px; color: var(--text-sub);">⏳ 定位中...</div>
@@ -850,9 +884,9 @@ HTML_TEMPLATE = r"""
                     <div class="msg-bubble">
                         <p>嗨！想吃什麼直接告訴我，我會依你的健康數值、過敏食材和目前位置，幫你挑出附近最安心的餐點 👇</p>
                         <div class="chips-wrap">
-                            <button class="prompt-chip" onclick="sendQuickPrompt('幫我推薦附近適合我的午餐')">🍱 推薦附近午餐</button>
-                            <button class="prompt-chip" onclick="sendQuickPrompt('我想吃低碳水、低油的高蛋白餐點')">🥗 低碳低油高蛋白</button>
-                            <button class="prompt-chip" onclick="sendQuickPrompt('趕時間，附近超商有什麼適合我吃的？')">🏪 附近超商推薦</button>
+                            <button class="prompt-chip" onclick="sendQuickPrompt('幫我推薦附近適合我的正餐')">🍱 推薦附近餐廳／餐盒</button>
+                            <button class="prompt-chip" onclick="sendQuickPrompt('我想吃低碳水、低油的高蛋白餐點，不要超商')">🥗 低碳低油（非超商）</button>
+                            <button class="prompt-chip" onclick="sendQuickPrompt('想吃清爽的個人涮涮鍋或越式河粉')">🍲 鍋物／清爽河粉</button>
                         </div>
                     </div>
                 </div>
@@ -875,6 +909,7 @@ HTML_TEMPLATE = r"""
             "gluten", "dairy", "egg", "soy", "sesame", "mango", "sulfites"
         ];
         let latestFitTelemetry = null;
+        const lastRecommendationsMap = {};
 
         function openDrawer() {
             if (window.innerWidth <= 900) {
@@ -1182,7 +1217,8 @@ HTML_TEMPLATE = r"""
                         lon: Number.isFinite(lon) ? lon : 121.5342,
                         radius_km: parseFloat(document.getElementById("radiusKm").value) || 1.2,
                         transport_mode: document.getElementById("transportMode").value || "walking",
-                        allergens: getCheckedAllergens()
+                        allergens: getCheckedAllergens(),
+                        excluded_categories: document.getElementById("chkExcludeConv").checked ? ["便利商店"] : []
                     })
                 });
                 const data = await res.json();
@@ -1207,6 +1243,33 @@ HTML_TEMPLATE = r"""
             await callChatApi(msg);
         }
 
+        function buildSelectedMealCardHtml(meal) {
+            const tIcon = meal.transport_icon || "🚶";
+            const tLabel = meal.transport_label || "步行";
+            const tMin = meal.travel_time_min || meal.walking_time_min || 5;
+            const mapsUrl = meal.maps_url || ("https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(meal.store_name || meal.dish_name));
+            const mapsLabel = meal.maps_label || "開啟 Google 地圖導航";
+            return `
+                <div class="selected-meal-card">
+                    <div style="font-size:12px; font-weight:700; color:#34d399; margin-bottom:4px;">✅ 已選定餐點・立即出發</div>
+                    <div style="font-weight:700; font-size:15.5px; color:#f9fafb;">${meal.dish_name}</div>
+                    <div style="font-size:12.5px; color:#d1d5db; margin-top:4px;">
+                        ${meal.store_name} · ${tIcon} ${meal.distance_km}km (${tLabel}約${tMin}分) · NT$${meal.price_twd}
+                    </div>
+                    <div class="nutri-mini-grid">
+                        <div><div class="n-lbl">熱量</div><div class="n-val" style="color:#38bdf8;">${meal.calories_kcal}</div></div>
+                        <div><div class="n-lbl">蛋白質</div><div class="n-val">${meal.protein_g}g</div></div>
+                        <div><div class="n-lbl">脂肪</div><div class="n-val">${meal.fat_g}g</div></div>
+                        <div><div class="n-lbl">鈉</div><div class="n-val" style="color:#34d399;">${meal.sodium_mg}mg</div></div>
+                    </div>
+                    <a class="maps-cta-btn" href="${mapsUrl}" target="_blank" rel="noopener noreferrer">🗺️ ${mapsLabel}</a>
+                    <div style="display:flex; gap:8px; margin-top:8px;">
+                        <button class="card-btn" onclick="sendQuickPrompt('換別家看看')">🔄 想換別家</button>
+                    </div>
+                </div>
+            `;
+        }
+
         function renderAgentChatResponse(data) {
             if (data.metabolic_budget) {
                 document.getElementById("chipBudget").innerText = `🎯 建議 ${data.metabolic_budget.target_meal_calories} kcal`;
@@ -1214,24 +1277,52 @@ HTML_TEMPLATE = r"""
             if (data.telemetry) {
                 renderFitTelemetry(data.telemetry, "");
             }
+            if (data.intent_info && Array.isArray(data.intent_info.excluded_categories)) {
+                if (data.intent_info.excluded_categories.includes("便利商店")) {
+                    document.getElementById("chkExcludeConv").checked = true;
+                }
+            }
+            if (data.intent_info && Array.isArray(data.intent_info.included_categories)) {
+                if (data.intent_info.included_categories.includes("便利商店")) {
+                    document.getElementById("chkExcludeConv").checked = false;
+                }
+            }
+
+            // If user accepted/confirmed a meal via chat text, render clean confirmation + Google Maps card (no re-recommendation)
+            if (data.action === "meal_selected" && data.selected_meal) {
+                const stream = document.getElementById("chatStream");
+                const div = document.createElement("div");
+                div.className = "msg-row agent";
+                div.innerHTML = `
+                    <div class="avatar agent">🥗</div>
+                    <div class="msg-bubble">${buildSelectedMealCardHtml(data.selected_meal)}</div>
+                `;
+                stream.appendChild(div);
+                stream.scrollTop = stream.scrollHeight;
+                return;
+            }
 
             let cardsHtml = "";
             if (data.recommendations && data.recommendations.length > 0) {
                 const cardItems = data.recommendations.map((m, idx) => {
+                    lastRecommendationsMap[m.meal_id] = m;
                     const rClass = idx === 1 ? "rank-2" : (idx === 2 ? "rank-3" : "");
                     const tIcon = m.transport_icon || "🚶";
                     const tLabel = m.transport_label || "步行";
                     const tMin = m.travel_time_min || m.walking_time_min || 5;
+                    const mapsUrl = m.maps_url || ("https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(m.store_name || m.dish_name));
+                    const safeDish = String(m.dish_name || "").replace(/'/g, "\\'");
                     return `
                         <div class="chat-meal-card">
                             <div>
                                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-                                    <span class="rank-tag ${rClass}">推薦 ${m.rank}</span>
+                                    <span class="rank-tag ${rClass}">推薦 ${m.rank} · ${m.store_category || "餐廳"}</span>
                                     <span style="font-size:12px; color:#9ca3af;">NT$${m.price_twd}</span>
                                 </div>
                                 <div style="font-weight:700; font-size:14.5px; color:#f9fafb;">${m.dish_name}</div>
-                                <div style="font-size:12px; color:#9ca3af; margin-top:3px;">
+                                <div style="font-size:12px; color:#9ca3af; margin-top:3px; line-height:1.45;">
                                     ${m.store_name} · ${tIcon} ${m.distance_km}km (${tLabel}約${tMin}分)
+                                    <a class="card-map-link" href="${mapsUrl}" target="_blank" rel="noopener noreferrer">📍 地圖</a>
                                 </div>
                                 <div class="nutri-mini-grid">
                                     <div><div class="n-lbl">熱量</div><div class="n-val" style="color:#38bdf8;">${m.calories_kcal}</div></div>
@@ -1241,9 +1332,9 @@ HTML_TEMPLATE = r"""
                                 </div>
                             </div>
                             <div class="card-btn-row">
-                                <button class="card-btn c-accept" onclick="triggerCardFeedback('${m.meal_id}', '${m.dish_name}', 'accept')">✔️ 選這個</button>
-                                <button class="card-btn" onclick="triggerCardFeedback('${m.meal_id}', '${m.dish_name}', 'too_oily')">🥗 換更清淡</button>
-                                <button class="card-btn" onclick="triggerCardFeedback('${m.meal_id}', '${m.dish_name}', 'skip')">⏭️ 換一家</button>
+                                <button class="card-btn c-accept" onclick="selectMealAndNavigate('${m.meal_id}')">🗺️ 選這個・導航</button>
+                                <button class="card-btn" onclick="triggerCardFeedback('${m.meal_id}', '${safeDish}', 'too_oily')">🥗 換更清淡</button>
+                                <button class="card-btn" onclick="triggerCardFeedback('${m.meal_id}', '${safeDish}', 'skip')">⏭️ 換一家</button>
                             </div>
                         </div>
                     `;
@@ -1265,9 +1356,37 @@ HTML_TEMPLATE = r"""
             stream.scrollTop = stream.scrollHeight;
         }
 
+        function selectMealAndNavigate(mealId) {
+            const meal = lastRecommendationsMap[mealId];
+            if (!meal) return;
+
+            const mapsUrl = meal.maps_url || ("https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(meal.store_name || meal.dish_name));
+
+            // 1. Open Google Maps synchronously inside user click event (prevents mobile popup blocking!)
+            window.open(mapsUrl, "_blank", "noopener,noreferrer");
+
+            // 2. Render clean confirmation + navigation card directly (no redundant AI dialogue or re-recommendation)
+            appendUserBubble(`就吃【${meal.dish_name}】`);
+            const stream = document.getElementById("chatStream");
+            const div = document.createElement("div");
+            div.className = "msg-row agent";
+            div.innerHTML = `
+                <div class="avatar agent">🥗</div>
+                <div class="msg-bubble">${buildSelectedMealCardHtml(meal)}</div>
+            `;
+            stream.appendChild(div);
+            stream.scrollTop = stream.scrollHeight;
+
+            // 3. Log online preference feedback silently in background
+            fetch("/api/feedback", {
+                method: "POST",
+                headers: {"Content-Type": "application/json"},
+                body: JSON.stringify({ meal_id: mealId, feedback_type: "accept" })
+            }).catch(() => {});
+        }
+
         async function triggerCardFeedback(mealId, dishName, feedbackType) {
             const labelMap = {
-                accept: `就吃【${dishName}】`,
                 too_oily: `【${dishName}】太油太鹹了，換更清淡一點的`,
                 skip: `換別家看看`
             };
@@ -1634,6 +1753,7 @@ def api_chat():
         activity_preset = data.get("activity_preset", "google_fit_auto")
         meal_type = data.get("meal_type", "lunch")
         custom_allergens = data.get("allergens", None)
+        excluded_categories = data.get("excluded_categories") or []
         provider = str(data.get("wearable_provider") or session.get("active_wearable_provider") or "google_fit").lower()
         meta = agent.iot.SUPPORTED_PROVIDERS.get(provider, {})
         env_tok_key = meta.get("access_token_env", "GOOGLE_FIT_ACCESS_TOKEN")
@@ -1652,7 +1772,8 @@ def api_chat():
             transport_mode=transport_mode,
             fit_access_token=fit_token,
             live_telemetry=live_telemetry,
-            wearable_provider=provider
+            wearable_provider=provider,
+            excluded_categories=excluded_categories
         )
         return jsonify(result)
     except Exception as exc:
