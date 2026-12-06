@@ -35,3 +35,14 @@ The system SHALL update `user_flavor_weights` immediately when human feedback is
 - **WHEN** feedback is processed by `handle_user_feedback()`
 - **THEN** a reward signal $r_t = -0.6$ SHALL be assigned
 - **AND** the savory flavor weight SHALL be decreased by $0.15$ and light/clean weight increased by $0.12$
+
+---
+
+### Requirement: Negation-Aware Category Preferences & Top-3 Store Diversity (v2.4)
+The recommender SHALL extract negative store/category exclusions (e.g., `不要超商`, `不要便利商店`, `不要火鍋`) without falsely boosting negated keywords, and SHALL cap convenience stores (`便利商店`) to at most 1 item in default Top-3 selections when non-convenience safe candidates exist.
+
+#### Scenario: User Excludes Convenience Stores ('不要超商')
+- **GIVEN** user message `"不要超商，想吃低碳低油高蛋白"`
+- **WHEN** `parse_conversation_intent()` and `select_diverse_top_k()` execute
+- **THEN** `"便利商店"` SHALL be in `excluded_categories` and NOT in `included_categories`
+- **AND** default recommendations without explicit convenience-store request SHALL contain at most 1 convenience store item

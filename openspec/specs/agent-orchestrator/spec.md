@@ -24,3 +24,13 @@ The system SHALL verify that all nutritional numbers cited in explanations match
 - **GIVEN** a recommended meal from `meal_catalog.json`
 - **WHEN** `_generate_clinical_explanation()` produces the rationale
 - **THEN** `verify_explanation_consistency()` SHALL return `True`
+
+---
+
+### Requirement: Persistent Session Category Exclusion & Direct Meal Selection (v2.4–v2.5)
+The orchestrator SHALL deterministically prune `excluded_categories` (persisted across multi-worker Flask cookie sessions) prior to ranking, and SHALL return a clean `action == "meal_selected"` confirmation with `selected_meal` (including `maps_url`) and `recommendations == []` when the user accepts/selects a recommended dish.
+
+#### Scenario: User Selects Recommended Meal
+- **GIVEN** a completed recommendation turn
+- **WHEN** the user clicks「🗺️ 選這個・導航」or sends `"就吃【<dish_name>】"`
+- **THEN** the system SHALL open/return the meal's Google Maps link and SHALL NOT trigger a duplicate recommendation list

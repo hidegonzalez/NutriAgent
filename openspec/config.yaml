@@ -1,10 +1,10 @@
 schema_version: "1.0"
 project:
   name: "NutriAgent"
-  description: "結合多平台穿戴式 IoT、臨床營養規則、全台即時 LBS 與 Google Gemini API 之即時外食對談決策代理人"
-  version: "2.1.0"
+  description: "結合多平台穿戴式 IoT、截圖 OCR、臨床營養硬閘門、Google Maps Places 即時單店直連 LBS 與 Google Gemini API 之即時外食對談決策代理人"
+  version: "2.5.0"
 context:
-  domain: "Clinical Nutrition (MNT), Multi-Platform Wearable IoT Telemetry, Real-Time Spatial LBS, Google Gemini Conversational AI"
+  domain: "Clinical Nutrition (MNT), Multi-Platform Wearable IoT Telemetry, Google Places Real-Time Spatial LBS, Google Gemini Conversational AI"
   standards:
     - "RFC 2119 Key Words for Requirement Levels"
     - "2025 AHA/ACC Hypertension & DASH Dietary Guidelines (Sodium <= 700mg/meal)"
