@@ -6,7 +6,7 @@
 
 ## 1. 目前專案版本與最新進度摘要 (Current Status: v2.1 — Live on Render)
 
-* **線上公開網址**：https://nutriagent-ahgu.onrender.com
+* **線上公開網址**：https://nutriagent-us.onrender.com
 * **GitHub 儲存庫**：https://github.com/hidegonzalez/NutriAgent
 
 本專案已完成 **`openspec/changes/gemini-chat-agent-v2`** 與 **`openspec/changes/v2.1-live-lbs-wearable-hub`** 兩階段完整升級（所有演進歷史皆已收錄於 `openspec/changes/`），核心狀態如下：

@@ -2,7 +2,7 @@
 
 > **Target Audience**: AI Coding Assistants (Antigravity, Cursor, Claude Code, Cline, GitHub Copilot, Windsurf) and Human Successors.  
 > **Repository Standard**: Spec-Driven Development via **OpenSpec (v1.0)** — Current Architecture Version: **v2.1 (Multi-Wearable IoT Hub + Real-Time Taiwan LBS + Custom Health Form + Render Live Deployment)**.  
-> **Live Production URL**: `https://nutriagent-ahgu.onrender.com` (Repo: `https://github.com/hidegonzalez/NutriAgent`)  
+> **Live Production URL**: `https://nutriagent-us.onrender.com` (Repo: `https://github.com/hidegonzalez/NutriAgent`)  
 > **Core Mandate**: *Any AI agent modifying or optimizing this repository SHALL follow this protocol to ensure 100% reproducibility, zero clinical/allergen regression (`CVR = 0.0%`, `AVR = 0.0%`), numerical consistency (`numbers_in(E) == db_values(R)`), zero secret leaks (`scripts/deploy_check.py`), and clean handover.*
 
 ---

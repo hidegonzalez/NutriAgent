@@ -6,9 +6,9 @@
 [![Gemini API](https://img.shields.io/badge/Google%20Gemini-3.5%20Flash%20Lite-4285F4.svg)](https://ai.google.dev/)
 [![Flask](https://img.shields.io/badge/Flask-3.0%2B-green.svg)](https://flask.palletsprojects.com/)
 [![OpenSpec](https://img.shields.io/badge/OpenSpec-v2.1%20Compliant-brightgreen.svg)]()
-[![Live Demo](https://img.shields.io/badge/Render-Live%20Demo-46E3B7.svg)](https://nutriagent-ahgu.onrender.com)
+[![Live Demo](https://img.shields.io/badge/Render-Live%20Demo-46E3B7.svg)](https://nutriagent-us.onrender.com)
 
-> **線上即時體驗**：https://nutriagent-ahgu.onrender.com  
+> **線上即時體驗**：https://nutriagent-us.onrender.com  
 > **課程專題**：「物聯網應用與資料分析 (IoT Applications & Data Analysis)」期末專題  
 > **核心範式**：`AI Agent + Domain Knowledge + Data Analytics + Real-World Application`  
 > **AI Agent 交接支援**：本儲存庫遵循 **OpenSpec** 規格驅動開發，完整演進歷史皆收錄於 `openspec/changes/`，任何人類開發者或 AI Coding Agent 皆可透過 [`AGENTS.md`](AGENTS.md)、[`HANDOVER.md`](HANDOVER.md) 與 [`DEPLOY.md`](DEPLOY.md) 無縫接手。
