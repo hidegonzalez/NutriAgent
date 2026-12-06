@@ -1,0 +1,13 @@
+change_id: "v2.2-user-friendly-wearable-sync"
+title: "一般使用者友善穿戴同步：Gemini Vision 健康 App 截圖自動辨識 + 3 秒手錶數字快填（進階 OAuth/Webhook 摺疊）"
+status: "completed"
+created_at: "2026-12-06"
+author: "Student Developer & Antigravity AI Agent"
+scope:
+  in_scope:
+    - "Gemini Multimodal Vision endpoint (`POST /api/wearable/screenshot`) to extract steps, active calories, heart rate, and app brand from any smartwatch/phone health screenshot (Apple Health, Google Fit, Garmin, Mi Fitness, Samsung Health, Fitbit, Strava)"
+    - "Simple 3-second watch number quick-sync (`POST /api/wearable/manual`) so normal users can enter today's steps (with optional calories/HR) and auto-classify activity tier"
+    - "Collapse developer-oriented OAuth Token and Webhook details into an expandable Advanced section in app.py"
+    - "Add automated tests and update OpenSpec baseline specs"
+  out_of_scope:
+    - "Paid Google Cloud OAuth verification review process"

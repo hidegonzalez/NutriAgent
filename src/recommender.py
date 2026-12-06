@@ -205,6 +205,77 @@ class GeminiRecommender(BaseRecommender):
                     continue
         return None
 
+    def extract_wearable_from_image(
+        self,
+        image_b64: str,
+        mime_type: str = "image/png"
+    ) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+        """
+        Use Google Gemini Multimodal Vision API to read today's step count, active calories,
+        average heart rate, and app name from ANY smartwatch or phone health app screenshot
+        (Apple Health, Google Fit, Garmin Connect, Mi Fitness, Samsung Health, Fitbit, Strava).
+        """
+        if not self.is_gemini_configured:
+            return None, "尚未連線 Gemini API，無法進行截圖辨識，請改用下方快速輸入步數。"
+        if not image_b64:
+            return None, "未收到圖片資料。"
+
+        prompt = (
+            "請仔細辨識這張手機健康 App 或智慧手錶畫面截圖中的今日運動與生理數據。\n"
+            "支援任何品牌（Apple 健康、Google Fit、Garmin、小米運動、Samsung Health、Fitbit、Strava 等）。\n"
+            "請只回傳合法 JSON 格式：\n"
+            "{\n"
+            '  "app_name": "辨識出的 App 或品牌名稱（例如 Apple Health / Google Fit / Garmin / 小米運動 / 健康截圖）",\n'
+            '  "step_count": 整數步數（若截圖未顯示則填 null）,\n'
+            '  "active_calories_kcal": 浮點數活動消耗大卡（若截圖未顯示則填 null）,\n'
+            '  "heart_rate_avg_bpm": 浮點數心率 bpm（若截圖未顯示則填 null）\n'
+            "}\n"
+            "注意：不要猜測未出現的數字，沒看到就填 null。"
+        )
+        payload: Dict[str, Any] = {
+            "contents": [
+                {
+                    "role": "user",
+                    "parts": [
+                        {"text": prompt},
+                        {"inline_data": {"mime_type": mime_type or "image/png", "data": image_b64}}
+                    ]
+                }
+            ],
+            "generationConfig": {
+                "temperature": 0.1,
+                "maxOutputTokens": 300,
+                "responseMimeType": "application/json"
+            }
+        }
+
+        candidate_models = [self.model_name] + [m for m in self.FALLBACK_MODELS if m != self.model_name]
+        body_bytes = json.dumps(payload).encode("utf-8")
+
+        for model_id in candidate_models:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_id}:generateContent"
+            headers = {"Content-Type": "application/json", "x-goog-api-key": self.api_key}
+            try:
+                req = urllib.request.Request(url, data=body_bytes, headers=headers, method="POST")
+                with urllib.request.urlopen(req, timeout=20) as resp:
+                    resp_data = json.loads(resp.read().decode("utf-8"))
+                candidates = resp_data.get("candidates", [])
+                if not candidates:
+                    continue
+                parts = candidates[0].get("content", {}).get("parts", [])
+                if not parts or "text" not in parts[0]:
+                    continue
+                raw_text = parts[0]["text"].strip()
+                # Strip markdown json fences if any
+                raw_text = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_text, flags=re.MULTILINE).strip()
+                parsed = json.loads(raw_text)
+                if isinstance(parsed, dict):
+                    self.last_used_model = model_id
+                    return parsed, None
+            except Exception:
+                continue
+        return None, "截圖辨識暫時失敗，請確認圖片清晰或直接於下方輸入今日步數。"
+
     def encode_state(self, user_profile: Dict[str, Any], budget: Dict[str, Any], hour: int = 12) -> np.ndarray:
         """
         Algorithm 1 Line 13: Encode current multimodal scenario into an 8-dimensional normalized state vector.

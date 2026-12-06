@@ -257,6 +257,20 @@ class TestNutriAgent(unittest.TestCase):
         self.assertFalse(hc["plausibility_passed"])
         self.assertEqual(hc["activity_level"], "sedentary")
 
+    def test_14_user_friendly_manual_wearable_sync(self):
+        """Verify 3-second manual watch steps input auto-estimates calories and classifies activity level."""
+        pipe = IoTPipeline()
+        # User only enters steps=8800 (calories & HR omitted -> auto-estimated)
+        m1 = pipe.parse_device_push_payload({"steps": 8800, "active_kcal": None, "heart_rate": None})
+        self.assertEqual(m1["step_count"], 8800)
+        self.assertGreater(m1["active_calories_kcal"], 300.0)
+        self.assertEqual(m1["activity_level"], "moderate")
+
+        # User enters high workout steps & HR
+        m2 = pipe.parse_device_push_payload({"steps": 12800, "active_kcal": 580, "heart_rate": 116})
+        self.assertEqual(m2["activity_level"], "high_active")
+        self.assertTrue(m2["plausibility_passed"])
+
 
 if __name__ == "__main__":
     unittest.main()

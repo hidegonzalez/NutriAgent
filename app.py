@@ -771,24 +771,13 @@ HTML_TEMPLATE = r"""
             </div>
         </div>
 
-        <!-- Multi-Platform Wearable IoT Auto-Sync Card -->
+        <!-- User-Friendly Wearable Sync Card (Screenshot AI OCR + 3s Watch Input + Collapsible OAuth/Webhook) -->
         <div class="side-card">
             <div class="side-title">
-                <span>⌚ 穿戴裝置自動活動判斷</span>
+                <span>⌚ 今日穿戴活動自動判斷</span>
                 <span id="fitStatusBadge" class="status-pill {{ 'status-online' if fit_connected else 'status-local' }}">
-                    {{ '🟢 已連線同步' if fit_connected else '⚪ 待連結裝置' }}
+                    {{ '🟢 已同步活動' if fit_connected else '⚪ 尚未同步' }}
                 </span>
-            </div>
-            <div class="form-row">
-                <label>選擇主流穿戴 / 健康平台</label>
-                <select id="wearableProvider" onchange="onProviderChange()">
-                    <option value="google_fit" {{ 'selected' if active_provider == 'google_fit' else '' }}>🏃 Google Fit (Android / 通用)</option>
-                    <option value="apple_health" {{ 'selected' if active_provider == 'apple_health' else '' }}>🍎 Apple Health (iPhone / Apple Watch)</option>
-                    <option value="health_connect" {{ 'selected' if active_provider == 'health_connect' else '' }}>🤖 Android Health Connect (Galaxy / Garmin / 小米)</option>
-                    <option value="fitbit" {{ 'selected' if active_provider == 'fitbit' else '' }}>⌚ Fitbit (Web API)</option>
-                    <option value="strava" {{ 'selected' if active_provider == 'strava' else '' }}>🚴 Strava (跑步 / 單車 / 重訓)</option>
-                    <option value="oura" {{ 'selected' if active_provider == 'oura' else '' }}>💍 Oura Ring (Cloud API v2)</option>
-                </select>
             </div>
             <div class="weights-strip" style="margin-top: 2px;">
                 <div class="weight-box">
@@ -805,29 +794,71 @@ HTML_TEMPLATE = r"""
                 </div>
             </div>
             <div id="fitAutoLevelBadge" style="margin-top: 8px; font-size: 11.5px; color: #6ee7b7; background: rgba(16,185,129,0.12); border: 1px solid rgba(16,185,129,0.3); border-radius: 6px; padding: 5px 8px;">
-                ⏳ 正在自動同步穿戴裝置並判斷活動等級...
+                ⏳ 正在載入今日活動狀態...
             </div>
-            <div style="display: flex; gap: 6px; margin-top: 8px;">
-                <button id="btnConnectWearable" class="btn-save-key" style="flex: 1; padding: 6px 8px; font-size: 11.5px;" onclick="connectWearable()">🔗 連結 Google Fit</button>
-                <button class="btn-new-chat" style="padding: 6px 10px; font-size: 11.5px;" onclick="syncWearable()">🔄 同步</button>
-            </div>
-            <!-- Cloud OAuth Token Fallback Box -->
-            <div id="fitTokenBox" style="display: none; margin-top: 8px;">
-                <label id="fitTokenLabel">貼上平台 OAuth Access Token（或於後端設定 Client ID 啟用一鍵登入）</label>
-                <div class="api-key-group">
-                    <input type="password" id="inpFitToken" placeholder="Access Token...">
-                    <button class="btn-save-key" onclick="syncWearableWithToken()">連線</button>
+
+            <!-- Way 1: Easiest for Normal Users - Upload Any Health App Screenshot -->
+            <div style="margin-top: 8px;">
+                <input type="file" id="wearableScreenshotInput" accept="image/*" style="display: none;" onchange="uploadWearableScreenshot(event)">
+                <button class="btn-save-key" style="width: 100%; padding: 8px; font-size: 12px; background: linear-gradient(135deg, #10b981, #0284c7); color: #fff;" onclick="document.getElementById('wearableScreenshotInput').click()">
+                    📸 上傳健康 App / 手錶截圖（AI 自動讀數）
+                </button>
+                <div style="font-size: 10.5px; color: var(--text-sub); margin-top: 3px; text-align: center;">
+                    支援 Apple 健康、Google Fit、Garmin、小米、Samsung、Fitbit 任何截圖
                 </div>
             </div>
-            <!-- On-Device Webhook Box (Apple Health Shortcuts / Android Health Connect) -->
-            <div id="deviceWebhookBox" style="display: none; margin-top: 8px; background: rgba(15,23,42,0.85); border: 1px solid rgba(56,189,248,0.3); border-radius: 8px; padding: 8px; font-size: 11px; color: #cbd5e1; line-height: 1.5;">
-                <div style="font-weight: 700; color: #38bdf8; margin-bottom: 4px;">📱 手機自動推送 Webhook（iOS 捷徑 / Health Connect）</div>
-                <div style="word-break: break-all; font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #a7f3d0; background: #090d16; padding: 4px 6px; border-radius: 4px;" id="webhookUrlText"></div>
-                <div style="margin-top: 5px; color: var(--text-sub);">
-                    POST JSON: <code style="font-size: 10px;">{"provider":"apple_health","steps":8500,"active_kcal":380,"heart_rate":82}</code>
+
+            <!-- Way 2: 3-Second Watch Number Quick Input -->
+            <div class="form-row input-grid-3" style="margin-top: 8px;">
+                <div>
+                    <label>今日步數</label>
+                    <input type="number" id="inpManualSteps" placeholder="如 8500" min="0" max="100000">
                 </div>
-                <button class="btn-new-chat" style="width: 100%; margin-top: 6px; padding: 4px;" onclick="copyWebhookSnippet()">📋 複製 Webhook 網址</button>
+                <div>
+                    <label>熱量(選填)</label>
+                    <input type="number" id="inpManualKcal" placeholder="自動算" min="0" max="5000">
+                </div>
+                <div>
+                    <label>心率(選填)</label>
+                    <input type="number" id="inpManualHr" placeholder="76" min="40" max="220">
+                </div>
             </div>
+            <button class="btn-new-chat" style="width: 100%; margin-top: 6px; padding: 6px; font-size: 11.5px;" onclick="applyManualWearable()">
+                ✔️ 套用手錶數據並自動判斷活動等級
+            </button>
+
+            <!-- Way 3: Advanced OAuth / Webhook collapsed so normal users aren't confused -->
+            <details style="margin-top: 8px; background: rgba(15,23,42,0.55); border: 1px solid var(--border-color); border-radius: 8px; padding: 6px 8px;">
+                <summary style="font-size: 11px; color: var(--text-sub); cursor: pointer; user-select: none;">
+                    ⚙️ 進階：雲端平台自動連動 (Fit / Fitbit / Strava / Oura / 捷徑)
+                </summary>
+                <div class="form-row" style="margin-top: 8px;">
+                    <label>選擇進階串接平台</label>
+                    <select id="wearableProvider" onchange="onProviderChange()">
+                        <option value="google_fit" {{ 'selected' if active_provider == 'google_fit' else '' }}>🏃 Google Fit (OAuth / API)</option>
+                        <option value="apple_health" {{ 'selected' if active_provider == 'apple_health' else '' }}>🍎 Apple Health (iOS 捷徑 Webhook)</option>
+                        <option value="health_connect" {{ 'selected' if active_provider == 'health_connect' else '' }}>🤖 Android Health Connect (Webhook)</option>
+                        <option value="fitbit" {{ 'selected' if active_provider == 'fitbit' else '' }}>⌚ Fitbit (Web API)</option>
+                        <option value="strava" {{ 'selected' if active_provider == 'strava' else '' }}>🚴 Strava (API v3)</option>
+                        <option value="oura" {{ 'selected' if active_provider == 'oura' else '' }}>💍 Oura Ring (Cloud API v2)</option>
+                    </select>
+                </div>
+                <div style="display: flex; gap: 6px; margin-top: 6px;">
+                    <button id="btnConnectWearable" class="btn-save-key" style="flex: 1; padding: 5px 8px; font-size: 11px;" onclick="connectWearable()">🔗 連結 Google Fit</button>
+                    <button class="btn-new-chat" style="padding: 5px 9px; font-size: 11px;" onclick="syncWearable()">🔄 同步</button>
+                </div>
+                <div id="fitTokenBox" style="display: none; margin-top: 6px;">
+                    <label id="fitTokenLabel">開發者 OAuth Access Token</label>
+                    <div class="api-key-group">
+                        <input type="password" id="inpFitToken" placeholder="Access Token...">
+                        <button class="btn-save-key" onclick="syncWearableWithToken()">連線</button>
+                    </div>
+                </div>
+                <div id="deviceWebhookBox" style="display: none; margin-top: 6px; font-size: 10.5px; color: #cbd5e1; line-height: 1.5;">
+                    <div style="word-break: break-all; font-family: 'JetBrains Mono', monospace; color: #a7f3d0; background: #090d16; padding: 4px 6px; border-radius: 4px;" id="webhookUrlText"></div>
+                    <button class="btn-new-chat" style="width: 100%; margin-top: 5px; padding: 4px;" onclick="copyWebhookSnippet()">📋 複製 Webhook 網址</button>
+                </div>
+            </details>
         </div>
 
         <!-- GPS Location, Search Distance & Transport Mode -->
@@ -1211,6 +1242,79 @@ HTML_TEMPLATE = r"""
                 }
             } catch (e) {
                 console.error("Wearable sync error:", e);
+            }
+        }
+
+        async function uploadWearableScreenshot(event) {
+            const file = event.target.files && event.target.files[0];
+            if (!file) return;
+            event.target.value = "";
+
+            const levelEl = document.getElementById("fitAutoLevelBadge");
+            levelEl.style.color = "#38bdf8";
+            levelEl.innerText = "🔍 Gemini AI 正在自動辨識截圖中的步數、熱量與心率...";
+
+            const reader = new FileReader();
+            reader.onload = async () => {
+                try {
+                    const dataUrl = String(reader.result || "");
+                    const parts = dataUrl.split(",");
+                    const mime = (parts[0].match(/data:(.*?);/) || [])[1] || file.type || "image/png";
+                    const b64 = parts[1] || "";
+
+                    const res = await fetch("/api/wearable/screenshot", {
+                        method: "POST",
+                        headers: {"Content-Type": "application/json"},
+                        body: JSON.stringify({
+                            image_base64: b64,
+                            mime_type: mime,
+                            custom_profile: getCustomProfile()
+                        })
+                    });
+                    const data = await res.json();
+                    if (data.status === "success" && data.telemetry) {
+                        renderFitTelemetry(data.telemetry, "");
+                        document.getElementById("inpManualSteps").value = data.telemetry.step_count;
+                        document.getElementById("inpManualKcal").value = data.telemetry.active_calories_kcal;
+                        document.getElementById("inpManualHr").value = data.telemetry.heart_rate_avg_bpm;
+                    } else {
+                        levelEl.style.color = "#fbbf24";
+                        levelEl.innerText = "⚠️ " + (data.error || "無法辨識截圖數值，請直接輸入今日步數。");
+                    }
+                } catch (err) {
+                    levelEl.style.color = "#f87171";
+                    levelEl.innerText = "⚠️ 截圖上傳失敗：" + err;
+                }
+            };
+            reader.readAsDataURL(file);
+        }
+
+        async function applyManualWearable() {
+            const stepsRaw = document.getElementById("inpManualSteps").value;
+            if (stepsRaw === "" || isNaN(parseInt(stepsRaw, 10))) {
+                alert("請輸入今日步數（例如 6800）！");
+                return;
+            }
+            const kcalRaw = document.getElementById("inpManualKcal").value;
+            const hrRaw = document.getElementById("inpManualHr").value;
+
+            try {
+                const res = await fetch("/api/wearable/manual", {
+                    method: "POST",
+                    headers: {"Content-Type": "application/json"},
+                    body: JSON.stringify({
+                        steps: parseInt(stepsRaw, 10),
+                        active_kcal: kcalRaw !== "" ? parseFloat(kcalRaw) : null,
+                        heart_rate: hrRaw !== "" ? parseFloat(hrRaw) : null,
+                        custom_profile: getCustomProfile()
+                    })
+                });
+                const data = await res.json();
+                if (data.telemetry) {
+                    renderFitTelemetry(data.telemetry, data.telemetry.artifact_warning || "");
+                }
+            } catch (err) {
+                alert("套用穿戴數據失敗：" + err);
             }
         }
 
@@ -1649,6 +1753,65 @@ def auth_wearable_callback(provider: str):
     except Exception:
         pass
     return redirect("/")
+
+
+@app.route("/api/wearable/screenshot", methods=["POST"])
+def api_wearable_screenshot():
+    """
+    User-friendly Multimodal Gemini Vision endpoint:
+    Accepts ANY phone health app / smartwatch screenshot (base64), extracts steps/kcal/HR,
+    runs cross-sensor plausibility_check(), and auto-classifies activity level.
+    """
+    data = request.get_json() or {}
+    image_b64 = (data.get("image_base64") or "").strip()
+    mime_type = (data.get("mime_type") or "image/png").strip()
+
+    extracted, err = agent.drl.extract_wearable_from_image(image_b64, mime_type=mime_type)
+    if err or not extracted:
+        return jsonify({"status": "error", "error": err or "截圖辨識失敗"}), 400
+
+    steps = extracted.get("step_count")
+    kcal = extracted.get("active_calories_kcal")
+    hr = extracted.get("heart_rate_avg_bpm")
+    if steps is None and kcal is None:
+        return jsonify({
+            "status": "error",
+            "error": "截圖中未偵測到步數或卡路里數字，請改上傳有顯示今日步數的畫面，或直接於下方輸入步數。"
+        }), 400
+
+    app_name = str(extracted.get("app_name") or "健康 App 截圖").strip()
+    tele = agent.iot.parse_device_push_payload(
+        {
+            "provider": "apple_health" if "apple" in app_name.lower() else "health_connect",
+            "steps": int(steps or 0),
+            "active_kcal": kcal,
+            "heart_rate": hr,
+        },
+        default_provider="health_connect",
+    )
+    tele["provider_name"] = f"截圖辨識 ({app_name})"
+    tele["status_label"] = f"{tele['status_label'].split('·')[0].strip()} · 📸 {app_name} AI 辨識"
+    session["fit_telemetry"] = tele
+    return jsonify({"status": "success", "telemetry": tele, "extracted": extracted})
+
+
+@app.route("/api/wearable/manual", methods=["POST"])
+def api_wearable_manual():
+    """3-second quick input for normal users to enter watch steps (with optional kcal/HR) and auto-classify."""
+    data = request.get_json() or {}
+    tele = agent.iot.parse_device_push_payload(
+        {
+            "provider": "health_connect",
+            "steps": data.get("steps", 0),
+            "active_kcal": data.get("active_kcal"),
+            "heart_rate": data.get("heart_rate"),
+        },
+        default_provider="health_connect",
+    )
+    tele["provider_name"] = "手錶數據同步"
+    tele["status_label"] = f"{tele['status_label'].split('·')[0].strip()} · ⌚ 已套用手錶數值"
+    session["fit_telemetry"] = tele
+    return jsonify({"status": "success", "telemetry": tele})
 
 
 @app.route("/api/wearable/push", methods=["POST"])
