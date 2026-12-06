@@ -1727,6 +1727,8 @@ def api_config():
     data = request.get_json() or {}
     if data.get("reset_chat"):
         agent.clear_conversation()
+        session.pop("excluded_categories", None)
+        session.pop("last_recommended_meals", None)
     if "api_key" in data or "model_name" in data:
         agent.set_gemini_api_key(
             api_key=data.get("api_key", agent.drl.api_key),
@@ -1753,7 +1755,14 @@ def api_chat():
         activity_preset = data.get("activity_preset", "google_fit_auto")
         meal_type = data.get("meal_type", "lunch")
         custom_allergens = data.get("allergens", None)
-        excluded_categories = data.get("excluded_categories") or []
+        excluded_categories = list(data.get("excluded_categories") or [])
+
+        # Restore per-user session state cleanly across Gunicorn workers
+        saved_recs = session.get("last_recommended_meals")
+        if saved_recs:
+            agent.last_recommended_meals = saved_recs
+        agent.session_excluded_categories = set(session.get("excluded_categories") or [])
+
         provider = str(data.get("wearable_provider") or session.get("active_wearable_provider") or "google_fit").lower()
         meta = agent.iot.SUPPORTED_PROVIDERS.get(provider, {})
         env_tok_key = meta.get("access_token_env", "GOOGLE_FIT_ACCESS_TOKEN")
@@ -1775,6 +1784,31 @@ def api_chat():
             wearable_provider=provider,
             excluded_categories=excluded_categories
         )
+
+        # Persist compact session state across Gunicorn workers
+        session["excluded_categories"] = sorted(agent.session_excluded_categories)
+        if result.get("recommendations"):
+            session["last_recommended_meals"] = [
+                {
+                    "meal_id": m.get("meal_id"),
+                    "dish_name": m.get("dish_name"),
+                    "store_name": m.get("store_name"),
+                    "store_category": m.get("store_category"),
+                    "price_twd": m.get("price_twd"),
+                    "distance_km": m.get("distance_km"),
+                    "transport_icon": m.get("transport_icon"),
+                    "transport_label": m.get("transport_label"),
+                    "travel_time_min": m.get("travel_time_min"),
+                    "calories_kcal": m.get("calories_kcal"),
+                    "protein_g": m.get("protein_g"),
+                    "fat_g": m.get("fat_g"),
+                    "sodium_mg": m.get("sodium_mg"),
+                    "maps_url": m.get("maps_url"),
+                    "maps_label": m.get("maps_label"),
+                }
+                for m in result["recommendations"][:3]
+            ]
+
         return jsonify(result)
     except Exception as exc:
         return jsonify({

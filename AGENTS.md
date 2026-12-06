@@ -23,7 +23,9 @@
    - **Hidden `.env` Auto-Connect & Render Deployment**: Server-side `load_local_env()`, `AQ.`/`AIza` key support via `x-goog-api-key`, default `gemini-3.5-flash-lite` + multi-model fallback, `render.yaml`, `Procfile`, `/healthz`, `scripts/deploy_check.py`.
    - **User-Input Health Form & Clean UI**: Removed preset profile dropdown & online preference weights panel from UI; users input their own anthropometric & checkup values with live red-flag rule badges.
    - **GPS + Distance/Transport + Live Taiwan LBS**: Auto browser GPS, user-selectable radius (`0.5–10 km`) and transport mode (`walking`/`ubike`/`scooter`/`driving`), fixed LBS recursion bug, added OpenStreetMap Overpass real-time Taiwan store discovery + 3 zero-allergen low-carb convenience store meals.
-   - **6-Platform Wearable IoT Hub**: Unified OAuth 2.0 / Bearer APIs (`google_fit`, `fitbit`, `strava`, `oura`) + on-device webhook `POST /api/wearable/push` (`apple_health`, `health_connect`) with automatic activity level classification (`13/13` unit tests passing).
+   - **6-Platform Wearable IoT Hub**: Unified OAuth 2.0 / Bearer APIs (`google_fit`, `fitbit`, `strava`, `oura`) + on-device webhook `POST /api/wearable/push` (`apple_health`, `health_connect`) with automatic activity level classification.
+6. `v2.2-user-friendly-wearable-sync` & `v2.3-mobile-ux-and-vision-fix` (v2.2–v2.3): Gemini Vision screenshot OCR (Mi Fitness / Google Fit / Apple Health), 3-second manual step input, Mobile-First `100dvh` slide-out drawer UI, migrated Render deployment to US Oregon (`https://nutriagent-us.onrender.com`).
+7. `v2.4-maps-navigation-and-store-diversity` (v2.4 Current): Expanded non-convenience dining catalog (23 items), real OSM restaurant mapping & Google Maps 1-tap navigation (`maps/dir` & `maps/search`), deterministic negative category exclusion (`不要超商`) persisted in multi-worker Flask cookie session, default convenience-store diversity cap (`<= 1`), and direct Google Maps jump on meal selection without redundant re-recommendation (`17/17` unit tests passing, MAE `99.1 kcal`).
 
 ### File Responsibilities
 ```
