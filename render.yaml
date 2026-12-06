@@ -5,7 +5,7 @@ services:
     name: nutriagent
     runtime: python
     plan: free
-    region: singapore
+    region: oregon
     buildCommand: pip install --upgrade pip && pip install -r requirements.txt
     startCommand: gunicorn app:app --bind 0.0.0.0:$PORT --workers 2 --timeout 60
     healthCheckPath: /healthz
