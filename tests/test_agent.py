@@ -352,6 +352,23 @@ class TestNutriAgent(unittest.TestCase):
         self.assertIn("google.com/maps/search/?api=1&query=", area_links["maps_url"])
         self.assertNotIn("24.83,121.01", area_links["maps_url"])
 
+    def test_18_google_places_live_mapping(self):
+        """Verify Google Places live store links prefer direct googleMapsUri and map restaurant types."""
+        lbs = SpatialLBSEngine()
+        direct = SpatialLBSEngine.build_maps_links(
+            {
+                "store_name": "這一鍋 竹北光明殿",
+                "lbs_source": "google_places_live",
+                "google_maps_uri": "https://maps.google.com/?cid=11447231364037503928",
+                "coordinates": {"lat": 24.831, "lon": 121.012}
+            },
+            transport_mode="walking"
+        )
+        self.assertEqual(direct["maps_url"], "https://maps.google.com/?cid=11447231364037503928")
+        self.assertEqual(lbs._match_google_place_prefix({"name": "這一鍋 竹北光明殿", "cuisine": "hot_pot_restaurant"}), "HOT_")
+        self.assertEqual(lbs._match_google_place_prefix({"name": "Starbucks星巴克", "cuisine": "cafe"}), "CAFE_")
+        self.assertIsNone(lbs._match_google_place_prefix({"name": "麥當勞-竹北中華餐廳", "cuisine": "fast_food_restaurant"}))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -7,7 +7,9 @@ real-time OpenStreetMap (Overpass API) nearby restaurant discovery across Taiwan
 and Google Maps deep-link generation for 1-tap navigation.
 """
 
+import os
 import math
+import time
 import json
 import urllib.request
 import urllib.parse
@@ -75,6 +77,8 @@ class SpatialLBSEngine:
             self.catalog = json.load(f)
         self.last_search_source = "local_catalog"
         self.last_live_places: List[Dict[str, Any]] = []
+        self._places_cache: Dict[str, Tuple[float, List[Dict[str, Any]]]] = {}
+        self._places_cache_ttl_sec = 1800.0  # 30-min spatial grid cache to conserve API quota
 
     @classmethod
     def get_transport_meta(cls, transport_mode: str) -> Dict[str, Any]:
@@ -107,6 +111,14 @@ class SpatialLBSEngine:
         lat = coords.get("lat")
         lon = coords.get("lon")
         store_name = str(meal_dict.get("store_name", "")).strip()
+
+        if lbs_source == "google_places_live" and meal_dict.get("google_maps_uri"):
+            uri = str(meal_dict["google_maps_uri"])
+            return {
+                "maps_url": uri,
+                "maps_search_url": uri,
+                "maps_label": "直接開啟該店家 Google 地圖",
+            }
 
         if lbs_source == "chain_standard_nearby":
             kw = maps_keyword or meal_dict.get("store_category") or store_name
@@ -150,6 +162,128 @@ class SpatialLBSEngine:
             math.cos(phi1) * math.cos(phi2) * math.sin(delta_lambda / 2.0) ** 2
         c = 2.0 * math.atan2(math.sqrt(a), math.sqrt(1.0 - a))
         return round(R * c, 3)
+
+    def _query_google_places(
+        self,
+        user_lat: float,
+        user_lon: float,
+        radius_m: int = 1200,
+        transport_mode: str = "walking"
+    ) -> List[Dict[str, Any]]:
+        """
+        Query Google Maps Places API (New) `searchNearby` when GOOGLE_MAPS_API_KEY is set.
+        Uses Pro-tier FieldMask + 30-minute spatial grid cache (~100m bucket) to minimize quota usage.
+        Returns real nearby restaurants/cafes/stores with exact `googleMapsUri` direct store links.
+        """
+        api_key = os.environ.get("GOOGLE_MAPS_API_KEY", "").strip()
+        if not api_key:
+            return []
+
+        clamped_m = max(300, min(int(radius_m), 10000))
+        cache_key = f"{round(user_lat, 3)}_{round(user_lon, 3)}_{round(clamped_m / 500)}"
+        now = time.time()
+        cached = self._places_cache.get(cache_key)
+        if cached and (now - cached[0]) < self._places_cache_ttl_sec:
+            return cached[1]
+
+        url = "https://places.googleapis.com/v1/places:searchNearby"
+        payload = {
+            "includedTypes": [
+                "restaurant",
+                "cafe",
+                "meal_takeaway",
+                "convenience_store",
+            ],
+            "maxResultCount": 20,
+            "languageCode": "zh-TW",
+            "rankPreference": "DISTANCE",
+            "locationRestriction": {
+                "circle": {
+                    "center": {"latitude": float(user_lat), "longitude": float(user_lon)},
+                    "radius": float(clamped_m),
+                }
+            },
+        }
+        try:
+            req = urllib.request.Request(
+                url,
+                data=json.dumps(payload).encode("utf-8"),
+                headers={
+                    "Content-Type": "application/json",
+                    "X-Goog-Api-Key": api_key,
+                    "X-Goog-FieldMask": (
+                        "places.displayName,places.location,places.googleMapsUri,"
+                        "places.primaryType,places.types"
+                    ),
+                },
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=6.0) as resp:
+                parsed = json.loads(resp.read().decode("utf-8"))
+
+            places: List[Dict[str, Any]] = []
+            for p in parsed.get("places", []):
+                name = (p.get("displayName") or {}).get("text", "").strip()
+                loc = p.get("location") or {}
+                lat = loc.get("latitude")
+                lon = loc.get("longitude")
+                if not name or lat is None or lon is None:
+                    continue
+                dist = self.haversine_distance(user_lat, user_lon, float(lat), float(lon))
+                primary_type = str(p.get("primaryType") or "").lower()
+                types_list = [str(t).lower() for t in (p.get("types") or [])]
+                places.append({
+                    "name": name,
+                    "brand": "",
+                    "shop": "convenience" if ("convenience_store" in types_list or primary_type == "convenience_store") else "",
+                    "amenity": "cafe" if ("cafe" in types_list or "coffee_shop" in types_list) else "restaurant",
+                    "cuisine": " ".join([primary_type] + types_list),
+                    "primary_type": primary_type,
+                    "google_maps_uri": p.get("googleMapsUri", ""),
+                    "lat": float(lat),
+                    "lon": float(lon),
+                    "distance_km": dist,
+                    "walking_time_min": self.estimate_travel_minutes(dist, "walking"),
+                    "travel_time_min": self.estimate_travel_minutes(dist, transport_mode),
+                    "source": "google_places_live",
+                })
+            places.sort(key=lambda x: x["distance_km"])
+            self._places_cache[cache_key] = (now, places)
+            return places
+        except Exception:
+            return []
+
+    def _match_google_place_prefix(self, place: Dict[str, Any]) -> Optional[str]:
+        """Map a real Google Places store to the closest verified clinical nutrition template prefix."""
+        # 1. Exact keyword/brand rule match first
+        prefix = self._match_brand_prefix(place)
+        if prefix:
+            return prefix
+
+        # 2. Google Places primaryType / types mapping for real local restaurants
+        cuisine = str(place.get("cuisine", "")).lower()
+        name_l = str(place.get("name", "")).lower()
+
+        if any(t in cuisine for t in ["hot_pot", "shabu"]) or "鍋" in name_l:
+            return "HOT_"
+        if any(t in cuisine for t in ["vietnamese", "ramen", "noodle"]) or any(k in name_l for k in ["麵", "粉", "拉麵", "米線"]):
+            return "NOO_"
+        if any(t in cuisine for t in ["japanese", "sushi", "izakaya"]):
+            return "JPN_"
+        if any(t in cuisine for t in ["salad", "vegan", "vegetarian", "health", "mediterranean"]):
+            return "FIT_"
+        if any(t in cuisine for t in ["sandwich", "brunch", "breakfast", "cafe", "coffee_shop", "bakery"]):
+            return "CAFE_"
+        if any(t in cuisine for t in ["taiwanese", "chinese", "asian", "meal_takeaway", "fast_food"]):
+            # Avoid mapping fried-chicken/burger fast food to healthy bento
+            if any(bad in name_l for bad in ["麥當勞", "肯德基", "漢堡王", "摩斯", "炸雞", "鹹酥雞", "披薩", "pizza", "mcdonald", "kfc"]):
+                return None
+            return "LSH_"
+        if "restaurant" in cuisine:
+            if any(bad in name_l for bad in ["麥當勞", "肯德基", "漢堡王", "炸雞", "燒烤", "吃到飽", "酒吧", "bar"]):
+                return None
+            return "FIT_"
+        return None
 
     def _query_overpass_stores(
         self,
@@ -281,39 +415,54 @@ class SpatialLBSEngine:
         transport_mode: str = "walking"
     ) -> List[Dict[str, Any]]:
         """
-        Search real nearby restaurants & stores via OpenStreetMap Overpass API within user-selected
-        radius_km and bind real store names, exact distances/ETAs, and Google Maps navigation links.
-        Ensures rich non-convenience restaurant coverage even when Overpass has sparse local tagging.
+        Search real nearby restaurants & stores within user-selected radius_km:
+        1. Primary: Google Maps Places API (New) when GOOGLE_MAPS_API_KEY is set -> exact real store names,
+           exact GPS distances, and direct 1-tap `googleMapsUri` store links.
+        2. Fallback: OpenStreetMap Overpass API + Nominatim area search.
         """
         radius_m = int(max(0.5, min(radius_km, 10.0)) * 1000)
-        places = self._query_overpass_stores(user_lat, user_lon, radius_m=radius_m, transport_mode=transport_mode)
-        if len(places) < 6 and radius_m < 2500:
-            places = self._query_overpass_stores(user_lat, user_lon, radius_m=2500, transport_mode=transport_mode)
+
+        # Priority 1: Google Maps Places API (New)
+        places = self._query_google_places(user_lat, user_lon, radius_m=radius_m, transport_mode=transport_mode)
+        used_google_places = bool(places)
+        if used_google_places and len(places) < 6 and radius_m < 2500:
+            wider = self._query_google_places(user_lat, user_lon, radius_m=2500, transport_mode=transport_mode)
+            if len(wider) > len(places):
+                places = wider
+
+        # Priority 2: OpenStreetMap Overpass fallback if Google Places key not set or returned empty
+        if not places:
+            places = self._query_overpass_stores(user_lat, user_lon, radius_m=radius_m, transport_mode=transport_mode)
+            if len(places) < 6 and radius_m < 2500:
+                places = self._query_overpass_stores(user_lat, user_lon, radius_m=2500, transport_mode=transport_mode)
 
         self.last_live_places = places[:15]
         matched_brands: Dict[str, Dict[str, Any]] = {}
 
         for place in places:
-            prefix = self._match_brand_prefix(place)
+            prefix = self._match_google_place_prefix(place) if used_google_places else self._match_brand_prefix(place)
             if prefix and prefix not in matched_brands:
                 matched_brands[prefix] = place
 
         dynamic_candidates: List[Dict[str, Any]] = []
         if matched_brands:
-            self.last_search_source = "osm_live_overpass"
+            self.last_search_source = "google_places_live" if used_google_places else "osm_live_overpass"
             for prefix, nearest_store in matched_brands.items():
                 templates = [m for m in self.catalog if m["meal_id"].startswith(prefix)]
                 for tpl in templates:
                     m_copy = tpl.copy()
                     m_copy["store_name"] = nearest_store["name"]
                     m_copy["coordinates"] = {"lat": nearest_store["lat"], "lon": nearest_store["lon"]}
-                    m_copy["lbs_source"] = "osm_live"
+                    m_copy["lbs_source"] = "google_places_live" if used_google_places else "osm_live"
+                    if nearest_store.get("google_maps_uri"):
+                        m_copy["google_maps_uri"] = nearest_store["google_maps_uri"]
                     self._decorate_transport(m_copy, nearest_store["distance_km"], transport_mode)
                     dynamic_candidates.append(m_copy)
 
-        # Ensure rich non-convenience restaurant diversity even if OSM only returned convenience stores
+        # Ensure rich non-convenience restaurant diversity if live search returned fewer than 3 real non-convenience stores
         non_conv_matched = [p for p in matched_brands if p not in ("711_", "FM_")]
-        if len(non_conv_matched) < 4:
+        min_real_non_conv = 3 if used_google_places else 4
+        if len(non_conv_matched) < min_real_non_conv:
             area_name = self._reverse_geocode_area(user_lat, user_lon)
             if not matched_brands:
                 self.last_search_source = "chain_standard_fallback"
