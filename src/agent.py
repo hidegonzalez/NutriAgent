@@ -75,24 +75,26 @@ class NutriAgent:
         enable_live_search: bool = False,
         transport_mode: str = "walking",
         fit_access_token: Optional[str] = None,
-        live_telemetry: Optional[Dict[str, Any]] = None
+        live_telemetry: Optional[Dict[str, Any]] = None,
+        wearable_provider: str = "google_fit"
     ) -> Dict[str, Any]:
         """
         Execute full 8-stage recommendation workflow (Algorithm 1).
         Strictly enforces clinical & TFDA-11 allergen hard gate without rule relaxation.
-        Supports Google Fit auto-resolution, custom search radius, and transport mode.
+        Supports multi-platform wearable auto-resolution, custom search radius, and transport mode.
         """
         active_profile = user_profile.copy()
         if custom_allergens is not None:
             active_profile["allergens"] = list(dict.fromkeys(custom_allergens))
 
-        # Step 1 (Alg 1 Lines 02-07): Ingest Wearable IoT Telemetry (Google Fit auto or preset),
+        # Step 1 (Alg 1 Lines 02-07): Ingest Wearable IoT Telemetry (multi-platform auto or preset),
         # Plausibility Check & Dynamic Budget
         if activity_preset == "google_fit_auto" or fit_access_token or live_telemetry is not None:
             telemetry = self.iot.auto_resolve_telemetry(
                 active_profile,
                 fit_access_token=fit_access_token,
-                live_telemetry=live_telemetry
+                live_telemetry=live_telemetry,
+                provider=wearable_provider
             )
         else:
             telemetry = self.iot.fetch_user_telemetry(active_profile, mock_preset=activity_preset)
@@ -326,7 +328,8 @@ class NutriAgent:
         radius_km: float = 1.2,
         transport_mode: str = "walking",
         fit_access_token: Optional[str] = None,
-        live_telemetry: Optional[Dict[str, Any]] = None
+        live_telemetry: Optional[Dict[str, Any]] = None,
+        wearable_provider: str = "google_fit"
     ) -> Dict[str, Any]:
         """
         Multi-turn ChatGPT-style Conversational Agent Entrypoint.
@@ -365,7 +368,7 @@ class NutriAgent:
                 f"🧠 **回饋調適**：已記錄 `{fb_type}` 回饋並重新排序周邊安全餐點"
             )
 
-        # Execute 8-stage recommendation pipeline (with real-time OSM store search & Google Fit auto-detection)
+        # Execute 8-stage recommendation pipeline (with real-time OSM store search & multi-wearable auto-detection)
         rec_result = self.run_recommendation(
             user_profile=user_profile,
             user_lat=effective_lat,
@@ -378,7 +381,8 @@ class NutriAgent:
             enable_live_search=True,
             transport_mode=transport_mode,
             fit_access_token=fit_access_token,
-            live_telemetry=live_telemetry
+            live_telemetry=live_telemetry,
+            wearable_provider=wearable_provider
         )
 
         budget = rec_result["metabolic_budget"]
@@ -391,7 +395,8 @@ class NutriAgent:
             "chain_standard_fallback": "所在區域全台連鎖超商標準鮮食檢索"
         }.get(spatial.get("lbs_source", "local_catalog"), "空間檢索")
 
-        fit_src_label = "Google Fit 即時自動判斷" if telemetry.get("fit_connected") else "穿戴式自動判斷 (未連結 Fit 降級備援)"
+        provider_name = telemetry.get("provider_name") or self.iot.SUPPORTED_PROVIDERS.get(wearable_provider, {}).get("name", "穿戴裝置")
+        fit_src_label = f"{provider_name} 即時自動判斷" if telemetry.get("fit_connected") else f"穿戴自動判斷 (尚未連結 {provider_name} 降級備援)"
         reasoning_trace.append(
             f"⌚ **穿戴式 IoT ({fit_src_label}) 與動態代謝**：自動判定 `{telemetry.get('activity_level', 'moderate')}`｜步數 `{telemetry['step_count']}` 步、活動消耗 `{telemetry['active_calories_kcal']} kcal` (×0.65 阻尼) → 動態 TDEE `{budget['dynamic_tdee_kcal']} kcal`，當餐預算 `{budget['target_meal_calories']} kcal`"
         )

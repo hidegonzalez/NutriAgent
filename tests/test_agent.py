@@ -236,6 +236,27 @@ class TestNutriAgent(unittest.TestCase):
         self.assertEqual(s_fm["transport_label"], "機車")
         self.assertLess(s_fm["travel_time_min"], w_fm["travel_time_min"])
 
+    def test_13_multi_platform_wearable_hub(self):
+        """Verify all 6 mainstream wearable providers are registered and device webhooks auto-classify."""
+        pipe = IoTPipeline()
+        for key in ("google_fit", "apple_health", "health_connect", "fitbit", "strava", "oura"):
+            self.assertIn(key, pipe.SUPPORTED_PROVIDERS)
+
+        # Apple Health iOS Shortcut push
+        ah = pipe.parse_device_push_payload(
+            {"provider": "apple_health", "steps": 11800, "active_kcal": 540, "heart_rate": 112}
+        )
+        self.assertEqual(ah["provider"], "apple_health")
+        self.assertEqual(ah["activity_level"], "high_active")
+        self.assertTrue(ah["fit_connected"])
+
+        # Android Health Connect vibration artifact push (14,000 steps at resting 65 bpm)
+        hc = pipe.parse_device_push_payload(
+            {"provider": "health_connect", "steps": 14000, "active_kcal": 620, "heart_rate": 65}
+        )
+        self.assertFalse(hc["plausibility_passed"])
+        self.assertEqual(hc["activity_level"], "sedentary")
+
 
 if __name__ == "__main__":
     unittest.main()

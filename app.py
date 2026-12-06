@@ -9,6 +9,7 @@ and online preference adaptation.
 
 import os
 import json
+import base64
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -16,17 +17,15 @@ from flask import Flask, render_template_string, request, jsonify, session, redi
 from src.agent import NutriAgent
 from src.recommender import load_local_env
 
-# Automatically load GEMINI_API_KEY, GEMINI_MODEL & optional Google Fit OAuth creds from local .env
+# Automatically load GEMINI_API_KEY, GEMINI_MODEL & optional wearable OAuth creds from local .env
 load_local_env()
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("FLASK_SECRET_KEY", "nutriagent-session-secret-v2")
 agent = NutriAgent(api_key=os.environ.get("GEMINI_API_KEY", ""))
 
-GOOGLE_FIT_SCOPES = (
-    "https://www.googleapis.com/auth/fitness.activity.read "
-    "https://www.googleapis.com/auth/fitness.heart_rate.read"
-)
+# In-memory store for latest on-device webhook pushes (Apple Health / Android Health Connect)
+LATEST_DEVICE_PUSH: dict = {}
 
 BASE_DIR = Path(__file__).resolve().parent
 PROFILES_PATH = BASE_DIR / "data" / "sample_health_reports.json"
@@ -772,13 +771,24 @@ HTML_TEMPLATE = r"""
             </div>
         </div>
 
-        <!-- Google Fit Auto-Sync Telemetry Card -->
+        <!-- Multi-Platform Wearable IoT Auto-Sync Card -->
         <div class="side-card">
             <div class="side-title">
-                <span>⌚ Google Fit 自動活動判斷</span>
+                <span>⌚ 穿戴裝置自動活動判斷</span>
                 <span id="fitStatusBadge" class="status-pill {{ 'status-online' if fit_connected else 'status-local' }}">
-                    {{ '🟢 Fit 已連線' if fit_connected else '⚪ 待連結 Fit' }}
+                    {{ '🟢 已連線同步' if fit_connected else '⚪ 待連結裝置' }}
                 </span>
+            </div>
+            <div class="form-row">
+                <label>選擇主流穿戴 / 健康平台</label>
+                <select id="wearableProvider" onchange="onProviderChange()">
+                    <option value="google_fit" {{ 'selected' if active_provider == 'google_fit' else '' }}>🏃 Google Fit (Android / 通用)</option>
+                    <option value="apple_health" {{ 'selected' if active_provider == 'apple_health' else '' }}>🍎 Apple Health (iPhone / Apple Watch)</option>
+                    <option value="health_connect" {{ 'selected' if active_provider == 'health_connect' else '' }}>🤖 Android Health Connect (Galaxy / Garmin / 小米)</option>
+                    <option value="fitbit" {{ 'selected' if active_provider == 'fitbit' else '' }}>⌚ Fitbit (Web API)</option>
+                    <option value="strava" {{ 'selected' if active_provider == 'strava' else '' }}>🚴 Strava (跑步 / 單車 / 重訓)</option>
+                    <option value="oura" {{ 'selected' if active_provider == 'oura' else '' }}>💍 Oura Ring (Cloud API v2)</option>
+                </select>
             </div>
             <div class="weights-strip" style="margin-top: 2px;">
                 <div class="weight-box">
@@ -795,18 +805,28 @@ HTML_TEMPLATE = r"""
                 </div>
             </div>
             <div id="fitAutoLevelBadge" style="margin-top: 8px; font-size: 11.5px; color: #6ee7b7; background: rgba(16,185,129,0.12); border: 1px solid rgba(16,185,129,0.3); border-radius: 6px; padding: 5px 8px;">
-                ⏳ 正在自動同步 Google Fit 並判斷活動等級...
+                ⏳ 正在自動同步穿戴裝置並判斷活動等級...
             </div>
             <div style="display: flex; gap: 6px; margin-top: 8px;">
-                <button class="btn-save-key" style="flex: 1; padding: 6px 8px; font-size: 11.5px;" onclick="connectGoogleFit()">🔗 連結 Google Fit</button>
-                <button class="btn-new-chat" style="padding: 6px 10px; font-size: 11.5px;" onclick="syncGoogleFit()">🔄 同步</button>
+                <button id="btnConnectWearable" class="btn-save-key" style="flex: 1; padding: 6px 8px; font-size: 11.5px;" onclick="connectWearable()">🔗 連結 Google Fit</button>
+                <button class="btn-new-chat" style="padding: 6px 10px; font-size: 11.5px;" onclick="syncWearable()">🔄 同步</button>
             </div>
+            <!-- Cloud OAuth Token Fallback Box -->
             <div id="fitTokenBox" style="display: none; margin-top: 8px;">
-                <label>貼上 Google Fit OAuth Access Token（或於後端設定 GOOGLE_FIT_CLIENT_ID 啟用一鍵登入）</label>
+                <label id="fitTokenLabel">貼上平台 OAuth Access Token（或於後端設定 Client ID 啟用一鍵登入）</label>
                 <div class="api-key-group">
-                    <input type="password" id="inpFitToken" placeholder="ya29.a0...">
-                    <button class="btn-save-key" onclick="syncGoogleFitWithToken()">連線</button>
+                    <input type="password" id="inpFitToken" placeholder="Access Token...">
+                    <button class="btn-save-key" onclick="syncWearableWithToken()">連線</button>
                 </div>
+            </div>
+            <!-- On-Device Webhook Box (Apple Health Shortcuts / Android Health Connect) -->
+            <div id="deviceWebhookBox" style="display: none; margin-top: 8px; background: rgba(15,23,42,0.85); border: 1px solid rgba(56,189,248,0.3); border-radius: 8px; padding: 8px; font-size: 11px; color: #cbd5e1; line-height: 1.5;">
+                <div style="font-weight: 700; color: #38bdf8; margin-bottom: 4px;">📱 手機自動推送 Webhook（iOS 捷徑 / Health Connect）</div>
+                <div style="word-break: break-all; font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #a7f3d0; background: #090d16; padding: 4px 6px; border-radius: 4px;" id="webhookUrlText"></div>
+                <div style="margin-top: 5px; color: var(--text-sub);">
+                    POST JSON: <code style="font-size: 10px;">{"provider":"apple_health","steps":8500,"active_kcal":380,"heart_rate":82}</code>
+                </div>
+                <button class="btn-new-chat" style="width: 100%; margin-top: 6px; padding: 4px;" onclick="copyWebhookSnippet()">📋 複製 Webhook 網址</button>
             </div>
         </div>
 
@@ -1058,7 +1078,8 @@ HTML_TEMPLATE = r"""
             if (el) el.remove();
         }
 
-        const FIT_OAUTH_ENABLED = {{ 'true' if fit_oauth_enabled else 'false' }};
+        const PROVIDER_OAUTH_MAP = {{ provider_oauth_map | tojson }};
+        const PROVIDER_META = {{ provider_meta | tojson }};
         let latestFitTelemetry = null;
 
         function getCustomCoordinates() {
@@ -1102,13 +1123,49 @@ HTML_TEMPLATE = r"""
             );
         }
 
-        function connectGoogleFit() {
-            if (FIT_OAUTH_ENABLED) {
-                window.location.href = "/auth/google-fit";
+        function getSelectedProvider() {
+            return document.getElementById("wearableProvider").value || "google_fit";
+        }
+
+        function onProviderChange() {
+            const p = getSelectedProvider();
+            const meta = PROVIDER_META[p] || { name: p, mode: "cloud_oauth" };
+            const btn = document.getElementById("btnConnectWearable");
+            const tokenBox = document.getElementById("fitTokenBox");
+            const webhookBox = document.getElementById("deviceWebhookBox");
+            tokenBox.style.display = "none";
+            webhookBox.style.display = "none";
+
+            if (meta.mode === "device_webhook") {
+                btn.innerText = `📱 設定 ${meta.name.split(" ")[0]} 同步`;
+            } else {
+                btn.innerText = `🔗 連結 ${meta.name}`;
+                document.getElementById("inpFitToken").placeholder = meta.token_placeholder || "Access Token...";
+            }
+            syncWearable();
+        }
+
+        function connectWearable() {
+            const p = getSelectedProvider();
+            const meta = PROVIDER_META[p] || { mode: "cloud_oauth" };
+            if (meta.mode === "device_webhook") {
+                const box = document.getElementById("deviceWebhookBox");
+                document.getElementById("webhookUrlText").innerText = `${window.location.origin}/api/wearable/push`;
+                box.style.display = box.style.display === "none" ? "block" : "none";
+                return;
+            }
+            if (PROVIDER_OAUTH_MAP[p]) {
+                window.location.href = `/auth/wearable/${p}`;
             } else {
                 const box = document.getElementById("fitTokenBox");
                 box.style.display = box.style.display === "none" ? "block" : "none";
             }
+        }
+
+        function copyWebhookSnippet() {
+            const url = `${window.location.origin}/api/wearable/push`;
+            navigator.clipboard?.writeText(url);
+            alert("已複製 Webhook 網址：\n" + url + "\n\n在 iPhone 捷徑或 Android Health Connect 同步工具 POST 今日步數/心率 JSON 後，按「🔄 同步」即可自動讀取！");
         }
 
         function renderFitTelemetry(tele, errMsg) {
@@ -1121,10 +1178,10 @@ HTML_TEMPLATE = r"""
             const badge = document.getElementById("fitStatusBadge");
             if (tele.fit_connected) {
                 badge.className = "status-pill status-online";
-                badge.innerText = "🟢 Fit 已連線";
+                badge.innerText = `🟢 ${tele.provider_name ? tele.provider_name.split(" ")[0] : "裝置"} 已連線`;
             } else {
                 badge.className = "status-pill status-local";
-                badge.innerText = "⚪ 未連結 Fit";
+                badge.innerText = "⚪ 待連結裝置";
             }
 
             const levelEl = document.getElementById("fitAutoLevelBadge");
@@ -1137,11 +1194,12 @@ HTML_TEMPLATE = r"""
             }
         }
 
-        async function syncGoogleFit(explicitToken = "") {
+        async function syncWearable(explicitToken = "") {
             try {
-                const body = { custom_profile: getCustomProfile() };
+                const p = getSelectedProvider();
+                const body = { provider: p, custom_profile: getCustomProfile() };
                 if (explicitToken) body.access_token = explicitToken;
-                const res = await fetch("/api/fit/sync", {
+                const res = await fetch("/api/wearable/sync", {
                     method: "POST",
                     headers: {"Content-Type": "application/json"},
                     body: JSON.stringify(body)
@@ -1152,18 +1210,18 @@ HTML_TEMPLATE = r"""
                     document.getElementById("fitTokenBox").style.display = "none";
                 }
             } catch (e) {
-                console.error("Fit sync error:", e);
+                console.error("Wearable sync error:", e);
             }
         }
 
-        async function syncGoogleFitWithToken() {
+        async function syncWearableWithToken() {
             const token = (document.getElementById("inpFitToken").value || "").trim();
             if (!token) {
-                alert("請先貼上 Google Fit OAuth Access Token！");
+                alert("請先貼上該平台的 OAuth Access Token！");
                 return;
             }
             document.getElementById("inpFitToken").value = "";
-            await syncGoogleFit(token);
+            await syncWearable(token);
         }
 
         function autoSelectMealTypeByHour() {
@@ -1197,6 +1255,7 @@ HTML_TEMPLATE = r"""
                         message: msg,
                         custom_profile: customProfile,
                         activity_preset: "google_fit_auto",
+                        wearable_provider: getSelectedProvider(),
                         live_telemetry: latestFitTelemetry,
                         meal_type: mealType,
                         lat: coords.lat,
@@ -1321,6 +1380,7 @@ HTML_TEMPLATE = r"""
                         message: labelMap[feedbackType],
                         custom_profile: customProfile,
                         activity_preset: "google_fit_auto",
+                        wearable_provider: getSelectedProvider(),
                         live_telemetry: latestFitTelemetry,
                         meal_type: mealType,
                         lat: coords.lat,
@@ -1374,7 +1434,7 @@ HTML_TEMPLATE = r"""
             updateClinicalRuleBadges();
             autoSelectMealTypeByHour();
             detectUserGPS();
-            syncGoogleFit();
+            onProviderChange();
         };
     </script>
 </body>
@@ -1447,102 +1507,206 @@ def build_profile_from_request(data: dict) -> dict:
     return PROFILES.get(profile_id, PROFILES["P_001_HYPERTENSION"])
 
 
+def _get_provider_oauth_map() -> dict:
+    """Return {provider: bool} indicating which cloud wearable OAuth apps are configured."""
+    out = {}
+    for key, meta in agent.iot.SUPPORTED_PROVIDERS.items():
+        if meta.get("mode") == "cloud_oauth":
+            out[key] = bool(
+                os.environ.get(meta["client_id_env"]) and os.environ.get(meta["client_secret_env"])
+            )
+        else:
+            out[key] = False
+    return out
+
+
+def _get_session_tokens() -> dict:
+    return session.get("wearable_tokens") or {}
+
+
+def _set_session_token(provider: str, token: str):
+    tokens = dict(_get_session_tokens())
+    tokens[provider] = token
+    session["wearable_tokens"] = tokens
+    session["active_wearable_provider"] = provider
+
+
 @app.route("/")
 def index():
-    fit_oauth_enabled = bool(
-        os.environ.get("GOOGLE_FIT_CLIENT_ID") and os.environ.get("GOOGLE_FIT_CLIENT_SECRET")
-    )
+    oauth_map = _get_provider_oauth_map()
+    active_provider = session.get("active_wearable_provider", "google_fit")
+    tokens = _get_session_tokens()
     fit_connected = bool(
-        session.get("google_fit_token") or os.environ.get("GOOGLE_FIT_ACCESS_TOKEN")
+        tokens.get(active_provider)
+        or (active_provider in LATEST_DEVICE_PUSH)
+        or os.environ.get(agent.iot.SUPPORTED_PROVIDERS.get(active_provider, {}).get("access_token_env", ""), "")
     )
+    safe_meta = {
+        k: {
+            "name": v.get("name", k),
+            "mode": v.get("mode", "cloud_oauth"),
+            "token_placeholder": v.get("token_placeholder", "Access Token...")
+        }
+        for k, v in agent.iot.SUPPORTED_PROVIDERS.items()
+    }
     return render_template_string(
         HTML_TEMPLATE,
         gemini_configured=agent.drl.is_gemini_configured,
         gemini_model=agent.drl.model_name,
-        fit_oauth_enabled=fit_oauth_enabled,
+        provider_oauth_map=oauth_map,
+        provider_meta=safe_meta,
+        active_provider=active_provider,
         fit_connected=fit_connected
     )
 
 
 @app.route("/auth/google-fit")
-def auth_google_fit():
-    """Start Google Fit OAuth 2.0 authorization flow."""
-    client_id = os.environ.get("GOOGLE_FIT_CLIENT_ID", "").strip()
-    if not client_id:
-        return jsonify({
-            "status": "error",
-            "message": "尚未設定環境變數 GOOGLE_FIT_CLIENT_ID / GOOGLE_FIT_CLIENT_SECRET。"
-        }), 400
-    redirect_uri = os.environ.get(
-        "GOOGLE_FIT_REDIRECT_URI",
-        request.url_root.rstrip("/") + "/auth/google-fit/callback"
-    )
-    params = urllib.parse.urlencode({
-        "client_id": client_id,
-        "redirect_uri": redirect_uri,
-        "response_type": "code",
-        "scope": GOOGLE_FIT_SCOPES,
-        "access_type": "offline",
-        "prompt": "consent"
-    })
-    return redirect(f"https://accounts.google.com/o/oauth2/v2/auth?{params}")
+def auth_google_fit_legacy():
+    return redirect("/auth/wearable/google_fit")
 
 
 @app.route("/auth/google-fit/callback")
-def auth_google_fit_callback():
-    """Exchange Google Fit OAuth code for Bearer access_token stored safely in server session."""
-    code = request.args.get("code", "")
-    client_id = os.environ.get("GOOGLE_FIT_CLIENT_ID", "").strip()
-    client_secret = os.environ.get("GOOGLE_FIT_CLIENT_SECRET", "").strip()
+def auth_google_fit_legacy_callback():
+    qs = request.query_string.decode("utf-8", errors="ignore")
+    return redirect(f"/auth/wearable/google_fit/callback?{qs}" if qs else "/auth/wearable/google_fit/callback")
+
+
+@app.route("/auth/wearable/<provider>")
+def auth_wearable(provider: str):
+    """Unified OAuth 2.0 authorization initiator for Google Fit, Fitbit, Strava, and Oura."""
+    p = provider.lower()
+    meta = agent.iot.SUPPORTED_PROVIDERS.get(p)
+    if not meta or meta.get("mode") != "cloud_oauth":
+        return jsonify({"status": "error", "message": f"不支援或非 OAuth 平台: {p}"}), 400
+
+    client_id = os.environ.get(meta["client_id_env"], "").strip()
+    if not client_id:
+        return jsonify({
+            "status": "error",
+            "message": f"尚未設定 {meta['client_id_env']} / {meta['client_secret_env']}。"
+        }), 400
+
     redirect_uri = os.environ.get(
-        "GOOGLE_FIT_REDIRECT_URI",
-        request.url_root.rstrip("/") + "/auth/google-fit/callback"
+        f"{p.upper()}_REDIRECT_URI",
+        request.url_root.rstrip("/") + f"/auth/wearable/{p}/callback"
     )
-    if not code or not client_id or not client_secret:
+    query_params = {
+        "client_id": client_id,
+        "redirect_uri": redirect_uri,
+        "response_type": "code",
+        "scope": meta["scope"],
+    }
+    if p == "google_fit":
+        query_params["access_type"] = "offline"
+        query_params["prompt"] = "consent"
+
+    return redirect(f"{meta['auth_url']}?{urllib.parse.urlencode(query_params)}")
+
+
+@app.route("/auth/wearable/<provider>/callback")
+def auth_wearable_callback(provider: str):
+    """Unified OAuth 2.0 callback handler storing Bearer access_token safely in server session."""
+    p = provider.lower()
+    meta = agent.iot.SUPPORTED_PROVIDERS.get(p)
+    code = request.args.get("code", "")
+    if not meta or meta.get("mode") != "cloud_oauth" or not code:
+        return redirect("/")
+
+    client_id = os.environ.get(meta["client_id_env"], "").strip()
+    client_secret = os.environ.get(meta["client_secret_env"], "").strip()
+    redirect_uri = os.environ.get(
+        f"{p.upper()}_REDIRECT_URI",
+        request.url_root.rstrip("/") + f"/auth/wearable/{p}/callback"
+    )
+    if not client_id or not client_secret:
         return redirect("/")
 
     try:
-        token_payload = urllib.parse.urlencode({
+        headers = {"Content-Type": "application/x-www-form-urlencoded"}
+        form = {
             "code": code,
-            "client_id": client_id,
-            "client_secret": client_secret,
+            "grant_type": "authorization_code",
             "redirect_uri": redirect_uri,
-            "grant_type": "authorization_code"
-        }).encode("utf-8")
+        }
+        if p == "fitbit":
+            basic = base64.b64encode(f"{client_id}:{client_secret}".encode("utf-8")).decode("ascii")
+            headers["Authorization"] = f"Basic {basic}"
+            form["client_id"] = client_id
+        else:
+            form["client_id"] = client_id
+            form["client_secret"] = client_secret
+
         req = urllib.request.Request(
-            "https://oauth2.googleapis.com/token",
-            data=token_payload,
-            headers={"Content-Type": "application/x-www-form-urlencoded"},
+            meta["token_url"],
+            data=urllib.parse.urlencode(form).encode("utf-8"),
+            headers=headers,
             method="POST"
         )
         with urllib.request.urlopen(req, timeout=10) as resp:
             tok_data = json.loads(resp.read().decode("utf-8"))
         if tok_data.get("access_token"):
-            session["google_fit_token"] = tok_data["access_token"]
+            _set_session_token(p, tok_data["access_token"])
     except Exception:
         pass
     return redirect("/")
 
 
-@app.route("/api/fit/sync", methods=["POST"])
-def api_fit_sync():
-    """Fetch today's steps/calories/heart-rate from Google Fit and auto-classify activity level."""
+@app.route("/api/wearable/push", methods=["POST"])
+def api_wearable_push():
+    """
+    Unified on-device webhook receiver for Apple Health (iOS Shortcuts) and
+    Android Health Connect / Garmin / Samsung / Xiaomi companion apps.
+    Accepts JSON: {"provider": "apple_health"|"health_connect", "steps": 8500, "active_kcal": 380, "heart_rate": 82}
+    """
     data = request.get_json() or {}
+    provider = str(data.get("provider", "apple_health")).lower()
+    if provider not in agent.iot.SUPPORTED_PROVIDERS:
+        provider = "apple_health"
+
+    tele = agent.iot.parse_device_push_payload(data, default_provider=provider)
+    LATEST_DEVICE_PUSH[provider] = tele
+    session["fit_telemetry"] = tele
+    session["active_wearable_provider"] = provider
+    return jsonify({"status": "success", "telemetry": tele})
+
+
+@app.route("/api/wearable/sync", methods=["POST"])
+@app.route("/api/fit/sync", methods=["POST"])
+def api_wearable_sync():
+    """Fetch today's telemetry from the selected wearable platform and auto-classify activity level."""
+    data = request.get_json() or {}
+    provider = str(data.get("provider") or session.get("active_wearable_provider") or "google_fit").lower()
+    if provider not in agent.iot.SUPPORTED_PROVIDERS:
+        provider = "google_fit"
+
     user_profile = build_profile_from_request(data)
+    meta = agent.iot.SUPPORTED_PROVIDERS[provider]
+    session["active_wearable_provider"] = provider
+
+    # On-device platforms (Apple Health / Android Health Connect)
+    if meta.get("mode") == "device_webhook":
+        cached = LATEST_DEVICE_PUSH.get(provider)
+        if cached:
+            session["fit_telemetry"] = cached
+            return jsonify({"status": "success", "telemetry": cached})
+        fallback = agent.iot.static_estimate(user_profile, provider=provider)
+        return jsonify({"status": "unlinked", "telemetry": fallback})
+
+    # Cloud OAuth platforms (Google Fit / Fitbit / Strava / Oura)
     incoming_token = (data.get("access_token") or "").strip()
     if incoming_token:
-        session["google_fit_token"] = incoming_token
+        _set_session_token(provider, incoming_token)
 
-    token = session.get("google_fit_token") or os.environ.get("GOOGLE_FIT_ACCESS_TOKEN", "").strip()
+    token = _get_session_tokens().get(provider) or os.environ.get(meta["access_token_env"], "").strip()
     if token:
-        tele, err = agent.iot.fetch_google_fit_today(token, user_profile=user_profile)
+        tele, err = agent.iot.fetch_from_provider(provider, token, user_profile=user_profile)
         if tele is not None:
             session["fit_telemetry"] = tele
             return jsonify({"status": "success", "telemetry": tele})
-        fallback = agent.iot.static_estimate(user_profile)
+        fallback = agent.iot.static_estimate(user_profile, provider=provider)
         return jsonify({"status": "fallback", "telemetry": fallback, "error": err})
 
-    fallback = agent.iot.static_estimate(user_profile)
+    fallback = agent.iot.static_estimate(user_profile, provider=provider)
     return jsonify({"status": "unlinked", "telemetry": fallback})
 
 
@@ -1577,8 +1741,11 @@ def api_chat():
         activity_preset = data.get("activity_preset", "google_fit_auto")
         meal_type = data.get("meal_type", "lunch")
         custom_allergens = data.get("allergens", None)
-        fit_token = session.get("google_fit_token") or os.environ.get("GOOGLE_FIT_ACCESS_TOKEN", "").strip() or None
-        live_telemetry = data.get("live_telemetry") or session.get("fit_telemetry")
+        provider = str(data.get("wearable_provider") or session.get("active_wearable_provider") or "google_fit").lower()
+        meta = agent.iot.SUPPORTED_PROVIDERS.get(provider, {})
+        env_tok_key = meta.get("access_token_env", "GOOGLE_FIT_ACCESS_TOKEN")
+        fit_token = _get_session_tokens().get(provider) or os.environ.get(env_tok_key, "").strip() or None
+        live_telemetry = data.get("live_telemetry") or LATEST_DEVICE_PUSH.get(provider) or session.get("fit_telemetry")
 
         result = agent.chat(
             user_message=user_message,
@@ -1591,7 +1758,8 @@ def api_chat():
             radius_km=radius_km,
             transport_mode=transport_mode,
             fit_access_token=fit_token,
-            live_telemetry=live_telemetry
+            live_telemetry=live_telemetry,
+            wearable_provider=provider
         )
         return jsonify(result)
     except Exception as exc:
@@ -1616,8 +1784,11 @@ def api_recommend():
     activity_preset = data.get("activity_preset", "google_fit_auto")
     meal_type = data.get("meal_type", "lunch")
     custom_allergens = data.get("allergens", None)
-    fit_token = session.get("google_fit_token") or os.environ.get("GOOGLE_FIT_ACCESS_TOKEN", "").strip() or None
-    live_telemetry = data.get("live_telemetry") or session.get("fit_telemetry")
+    provider = str(data.get("wearable_provider") or session.get("active_wearable_provider") or "google_fit").lower()
+    meta = agent.iot.SUPPORTED_PROVIDERS.get(provider, {})
+    env_tok_key = meta.get("access_token_env", "GOOGLE_FIT_ACCESS_TOKEN")
+    fit_token = _get_session_tokens().get(provider) or os.environ.get(env_tok_key, "").strip() or None
+    live_telemetry = data.get("live_telemetry") or LATEST_DEVICE_PUSH.get(provider) or session.get("fit_telemetry")
 
     result = agent.run_recommendation(
         user_profile=user_profile,
@@ -1629,7 +1800,8 @@ def api_recommend():
         custom_allergens=custom_allergens,
         transport_mode=transport_mode,
         fit_access_token=fit_token,
-        live_telemetry=live_telemetry
+        live_telemetry=live_telemetry,
+        wearable_provider=provider
     )
     return jsonify(result)
 
