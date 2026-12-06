@@ -2,9 +2,8 @@
 NutriAgent - Spatial LBS & Real-Time OpenStreetMap Restaurant Retrieval Engine
 Module: src/spatial_lbs.py
 Description: Performs geospatial indexing, Haversine distance calculations,
-1.2km -> 2.5km radius expansion, and real-time OpenStreetMap (Overpass API)
-nearby store discovery across all of Taiwan so users at any GPS coordinate
-receive real nearby store recommendations bound to verified nutrition menus.
+user-configurable search radius & transport mode ETA estimation (walking/ubike/scooter/driving),
+and real-time OpenStreetMap (Overpass API) nearby store discovery across Taiwan.
 """
 
 import math
@@ -21,11 +20,16 @@ DEFAULT_CATALOG_PATH = BASE_DIR / "data" / "meal_catalog.json"
 class SpatialLBSEngine:
     """
     Location-Based Services (LBS) Engine for retrieving physical restaurants
-    and convenience stores within physical walking distance.
-    Supports both local catalog retrieval and real-time OpenStreetMap Overpass search.
+    and convenience stores within user-selected distance and transport mode.
     """
 
-    # Pre-configured anchor districts in Taipei
+    TRANSPORT_MODES: Dict[str, Dict[str, Any]] = {
+        "walking": {"label": "步行", "icon": "🚶", "min_per_km": 12.0},
+        "ubike": {"label": "騎車/YouBike", "icon": "🚲", "min_per_km": 4.0},
+        "scooter": {"label": "機車", "icon": "🛵", "min_per_km": 2.0},
+        "driving": {"label": "開車", "icon": "🚗", "min_per_km": 1.8},
+    }
+
     PRESET_LOCATIONS = {
         "ntu_gongguan": {"name": "台大公館商圈 (NTU Gongguan)", "lat": 25.0135, "lon": 121.5342},
         "daan_park": {"name": "大安森林公園周邊 (Daan District)", "lat": 25.0268, "lon": 121.5358},
@@ -36,7 +40,6 @@ class SpatialLBSEngine:
         "https://overpass-api.de/api/interpreter",
     ]
 
-    # Brand detection rules mapping real OSM store names -> catalog template prefix
     CHAIN_BRAND_RULES: List[Tuple[str, List[str], str]] = [
         ("711_", ["7-eleven", "7-11", "統一超商", "seven-eleven", "seven eleven"], "便利商店"),
         ("FM_", ["familymart", "family mart", "全家"], "便利商店"),
@@ -53,12 +56,19 @@ class SpatialLBSEngine:
         self.last_search_source = "local_catalog"
         self.last_live_places: List[Dict[str, Any]] = []
 
+    @classmethod
+    def get_transport_meta(cls, transport_mode: str) -> Dict[str, Any]:
+        return cls.TRANSPORT_MODES.get(str(transport_mode or "walking").lower(), cls.TRANSPORT_MODES["walking"])
+
+    @classmethod
+    def estimate_travel_minutes(cls, dist_km: float, transport_mode: str = "walking") -> int:
+        meta = cls.get_transport_meta(transport_mode)
+        return max(1, int(round(dist_km * meta["min_per_km"])))
+
     @staticmethod
     def haversine_distance(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-        """
-        Calculate great-circle distance between two GPS coordinates in kilometers.
-        """
-        R = 6371.0  # Earth radius in kilometers
+        """Calculate great-circle distance between two GPS coordinates in kilometers."""
+        R = 6371.0
         phi1, phi2 = math.radians(lat1), math.radians(lat2)
         delta_phi = math.radians(lat2 - lat1)
         delta_lambda = math.radians(lon2 - lon1)
@@ -68,16 +78,20 @@ class SpatialLBSEngine:
         c = 2.0 * math.atan2(math.sqrt(a), math.sqrt(1.0 - a))
         return round(R * c, 3)
 
-    def _query_overpass_stores(self, user_lat: float, user_lon: float, radius_m: int = 1500) -> List[Dict[str, Any]]:
-        """
-        Query OpenStreetMap Overpass API for real convenience stores, restaurants,
-        and fast-food eateries around (user_lat, user_lon).
-        """
+    def _query_overpass_stores(
+        self,
+        user_lat: float,
+        user_lon: float,
+        radius_m: int = 1200,
+        transport_mode: str = "walking"
+    ) -> List[Dict[str, Any]]:
+        """Query OpenStreetMap Overpass API for real stores within radius_m."""
+        clamped_m = max(300, min(int(radius_m), 10000))
         query = f"""
         [out:json][timeout:4];
         (
-          node["shop"="convenience"](around:{radius_m},{user_lat},{user_lon});
-          node["amenity"~"restaurant|fast_food"](around:{radius_m},{user_lat},{user_lon});
+          node["shop"="convenience"](around:{clamped_m},{user_lat},{user_lon});
+          node["amenity"~"restaurant|fast_food"](around:{clamped_m},{user_lat},{user_lon});
         );
         out 40;
         """
@@ -121,7 +135,8 @@ class SpatialLBSEngine:
                             "lat": float(lat),
                             "lon": float(lon),
                             "distance_km": dist,
-                            "walking_time_min": max(1, int(round(dist * 12.0)))
+                            "walking_time_min": self.estimate_travel_minutes(dist, "walking"),
+                            "travel_time_min": self.estimate_travel_minutes(dist, transport_mode),
                         })
                     return sorted(places, key=lambda x: x["distance_km"])
             except Exception:
@@ -147,7 +162,6 @@ class SpatialLBSEngine:
             return "您所在商圈"
 
     def _match_brand_prefix(self, place: Dict[str, Any]) -> Optional[str]:
-        """Match a real OSM store name/brand/cuisine to our verified nutrition menu templates."""
         haystack = " ".join([
             place.get("name", ""),
             place.get("brand", ""),
@@ -156,19 +170,35 @@ class SpatialLBSEngine:
         for prefix, keywords, _ in self.CHAIN_BRAND_RULES:
             if any(kw in haystack for kw in keywords):
                 return prefix
-        # Generic convenience store fallback -> standard 7-Eleven/FamilyMart fresh food templates
         if place.get("shop") == "convenience":
             return "711_"
         return None
 
-    def _build_live_candidates_from_osm(self, user_lat: float, user_lon: float) -> List[Dict[str, Any]]:
+    def _decorate_transport(self, meal_dict: Dict[str, Any], dist_km: float, transport_mode: str) -> Dict[str, Any]:
+        meta = self.get_transport_meta(transport_mode)
+        meal_dict["distance_km"] = dist_km
+        meal_dict["walking_time_min"] = self.estimate_travel_minutes(dist_km, "walking")
+        meal_dict["travel_time_min"] = self.estimate_travel_minutes(dist_km, transport_mode)
+        meal_dict["transport_mode"] = transport_mode
+        meal_dict["transport_label"] = meta["label"]
+        meal_dict["transport_icon"] = meta["icon"]
+        return meal_dict
+
+    def _build_live_candidates_from_osm(
+        self,
+        user_lat: float,
+        user_lon: float,
+        radius_km: float = 1.2,
+        transport_mode: str = "walking"
+    ) -> List[Dict[str, Any]]:
         """
-        Search real nearby stores via OpenStreetMap Overpass API (1.2 km -> 2.5 km)
-        and bind real store names & exact distances to verified nutrition catalog items.
+        Search real nearby stores via OpenStreetMap Overpass API within user-selected radius_km
+        and bind real store names & exact distances/ETAs to verified nutrition catalog items.
         """
-        places = self._query_overpass_stores(user_lat, user_lon, radius_m=1200)
-        if len(places) < 4:
-            places = self._query_overpass_stores(user_lat, user_lon, radius_m=2500)
+        radius_m = int(max(0.5, min(radius_km, 10.0)) * 1000)
+        places = self._query_overpass_stores(user_lat, user_lon, radius_m=radius_m, transport_mode=transport_mode)
+        if len(places) < 4 and radius_m < 2500:
+            places = self._query_overpass_stores(user_lat, user_lon, radius_m=2500, transport_mode=transport_mode)
 
         self.last_live_places = places[:15]
         matched_brands: Dict[str, Dict[str, Any]] = {}
@@ -187,18 +217,14 @@ class SpatialLBSEngine:
                     m_copy = tpl.copy()
                     m_copy["store_name"] = nearest_store["name"]
                     m_copy["coordinates"] = {"lat": nearest_store["lat"], "lon": nearest_store["lon"]}
-                    m_copy["distance_km"] = nearest_store["distance_km"]
-                    m_copy["walking_time_min"] = nearest_store["walking_time_min"]
                     m_copy["lbs_source"] = "osm_live"
+                    self._decorate_transport(m_copy, nearest_store["distance_km"], transport_mode)
                     dynamic_candidates.append(m_copy)
 
-        # Ensure Taiwan ubiquitous convenience store & healthy box options are available
-        # even if Overpass only returned generic restaurants or was temporarily rate-limited
         if len(dynamic_candidates) < 4:
             area_name = self._reverse_geocode_area(user_lat, user_lon)
             if not matched_brands:
                 self.last_search_source = "chain_standard_fallback"
-            # Use nearest real OSM restaurant/convenience store if any, else local area standard branch
             fallback_prefixes = ["711_", "FM_", "FIT_"]
             for prefix in fallback_prefixes:
                 if prefix in matched_brands:
@@ -209,14 +235,13 @@ class SpatialLBSEngine:
                     "FM_": f"全家便利商店 ({area_name}鄰近門市)",
                     "FIT_": f"健康輕食餐盒 ({area_name}周邊推薦)"
                 }[prefix]
-                est_dist = {"711_": 0.35, "FM_": 0.45, "FIT_": 0.80}[prefix]
+                est_dist = min(radius_km, {"711_": 0.35, "FM_": 0.45, "FIT_": 0.80}[prefix])
                 for tpl in templates:
                     m_copy = tpl.copy()
                     m_copy["store_name"] = default_label
                     m_copy["coordinates"] = {"lat": user_lat, "lon": user_lon}
-                    m_copy["distance_km"] = est_dist
-                    m_copy["walking_time_min"] = max(1, int(round(est_dist * 12.0)))
                     m_copy["lbs_source"] = "chain_standard_nearby"
+                    self._decorate_transport(m_copy, round(est_dist, 3), transport_mode)
                     dynamic_candidates.append(m_copy)
 
         return sorted(dynamic_candidates, key=lambda x: x["distance_km"])
@@ -226,13 +251,12 @@ class SpatialLBSEngine:
         user_lat: float,
         user_lon: float,
         radius_km: float = 1.2,
-        enable_live_search: bool = False
+        enable_live_search: bool = False,
+        transport_mode: str = "walking"
     ) -> List[Dict[str, Any]]:
         """
-        Retrieve all available meals within radius_km (1.2 km -> 2.5 km), augmenting
-        each candidate with real-time Haversine distance and estimated walking time.
-        When `enable_live_search=True` and local catalog has <4 items near (user_lat, user_lon),
-        queries OpenStreetMap Overpass API for real nearby stores across Taiwan.
+        Retrieve all available meals within user-configured radius_km, augmenting each
+        candidate with Haversine distance and transport-mode-specific ETA.
         """
         candidates = []
         for meal in self.catalog:
@@ -243,15 +267,14 @@ class SpatialLBSEngine:
             dist = self.haversine_distance(user_lat, user_lon, m_lat, m_lon)
             if dist <= radius_km:
                 m_copy = meal.copy()
-                m_copy["distance_km"] = dist
-                m_copy["walking_time_min"] = max(1, int(round(dist * 12.0)))  # ~5 km/h walking speed
                 m_copy["lbs_source"] = "local_catalog"
+                self._decorate_transport(m_copy, dist, transport_mode)
                 candidates.append(m_copy)
 
-        # Graceful degradation (Algorithm 1 Line 09): expand radius once from 1.2 km to 2.5 km
-        if len(candidates) < 4 and radius_km < 2.5:
+        # Graceful degradation (Algorithm 1 Line 09): expand radius once from <=1.2 km to 2.5 km when < 4 items
+        if len(candidates) < 4 and radius_km < 2.5 and not enable_live_search:
             return self.retrieve_nearby_meals(
-                user_lat, user_lon, radius_km=2.5, enable_live_search=enable_live_search
+                user_lat, user_lon, radius_km=2.5, enable_live_search=False, transport_mode=transport_mode
             )
 
         if candidates:
@@ -259,8 +282,9 @@ class SpatialLBSEngine:
             self.last_live_places = []
             return sorted(candidates, key=lambda x: x["distance_km"])
 
-        # Live OpenStreetMap search for any arbitrary coordinate across Taiwan
         if enable_live_search:
-            return self._build_live_candidates_from_osm(user_lat, user_lon)
+            return self._build_live_candidates_from_osm(
+                user_lat, user_lon, radius_km=radius_km, transport_mode=transport_mode
+            )
 
         return []

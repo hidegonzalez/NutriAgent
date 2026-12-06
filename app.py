@@ -9,16 +9,24 @@ and online preference adaptation.
 
 import os
 import json
+import urllib.parse
+import urllib.request
 from pathlib import Path
-from flask import Flask, render_template_string, request, jsonify
+from flask import Flask, render_template_string, request, jsonify, session, redirect
 from src.agent import NutriAgent
 from src.recommender import load_local_env
 
-# Automatically load GEMINI_API_KEY & GEMINI_MODEL from local .env (hidden & gitignored)
+# Automatically load GEMINI_API_KEY, GEMINI_MODEL & optional Google Fit OAuth creds from local .env
 load_local_env()
 
 app = Flask(__name__)
+app.secret_key = os.environ.get("FLASK_SECRET_KEY", "nutriagent-session-secret-v2")
 agent = NutriAgent(api_key=os.environ.get("GEMINI_API_KEY", ""))
+
+GOOGLE_FIT_SCOPES = (
+    "https://www.googleapis.com/auth/fitness.activity.read "
+    "https://www.googleapis.com/auth/fitness.heart_rate.read"
+)
 
 BASE_DIR = Path(__file__).resolve().parent
 PROFILES_PATH = BASE_DIR / "data" / "sample_health_reports.json"
@@ -764,68 +772,91 @@ HTML_TEMPLATE = r"""
             </div>
         </div>
 
-        <!-- Wearable IoT & LBS Context -->
+        <!-- Google Fit Auto-Sync Telemetry Card -->
         <div class="side-card">
             <div class="side-title">
-                <span>⌚ 穿戴式 IoT 活動與 📍 座標定位</span>
-                <button class="btn-save-key" style="padding: 3px 8px; font-size: 11px;" onclick="detectUserGPS()">📍 抓 GPS</button>
+                <span>⌚ Google Fit 自動活動判斷</span>
+                <span id="fitStatusBadge" class="status-pill {{ 'status-online' if fit_connected else 'status-local' }}">
+                    {{ '🟢 Fit 已連線' if fit_connected else '⚪ 待連結 Fit' }}
+                </span>
             </div>
-            <div class="form-row">
-                <label>Health Connect / 穿戴式活動量模擬</label>
-                <select id="activityPreset">
-                    <option value="moderate" selected>一般通勤步行 (~6,800 步 / 320 kcal)</option>
-                    <option value="sedentary">久坐辦公/讀書 (~1,850 步 / 110 kcal)</option>
-                    <option value="high_active">高強度訓練 (~14,200 步 / 680 kcal)</option>
-                    <option value="vibration_artifact">⚠️ 車上震動假步數測試 (15,000步/心率66)</option>
-                    <option value="offline_timeout">🔌 穿戴裝置逾時降級測試 (LOW_CONF)</option>
-                </select>
+            <div class="weights-strip" style="margin-top: 2px;">
+                <div class="weight-box">
+                    <div class="lbl">今日步數</div>
+                    <div class="val" id="fitSteps">--</div>
+                </div>
+                <div class="weight-box">
+                    <div class="lbl">活動熱量</div>
+                    <div class="val" id="fitKcal">--</div>
+                </div>
+                <div class="weight-box">
+                    <div class="lbl">平均心率</div>
+                    <div class="val" id="fitHr">--</div>
+                </div>
+            </div>
+            <div id="fitAutoLevelBadge" style="margin-top: 8px; font-size: 11.5px; color: #6ee7b7; background: rgba(16,185,129,0.12); border: 1px solid rgba(16,185,129,0.3); border-radius: 6px; padding: 5px 8px;">
+                ⏳ 正在自動同步 Google Fit 並判斷活動等級...
+            </div>
+            <div style="display: flex; gap: 6px; margin-top: 8px;">
+                <button class="btn-save-key" style="flex: 1; padding: 6px 8px; font-size: 11.5px;" onclick="connectGoogleFit()">🔗 連結 Google Fit</button>
+                <button class="btn-new-chat" style="padding: 6px 10px; font-size: 11.5px;" onclick="syncGoogleFit()">🔄 同步</button>
+            </div>
+            <div id="fitTokenBox" style="display: none; margin-top: 8px;">
+                <label>貼上 Google Fit OAuth Access Token（或於後端設定 GOOGLE_FIT_CLIENT_ID 啟用一鍵登入）</label>
+                <div class="api-key-group">
+                    <input type="password" id="inpFitToken" placeholder="ya29.a0...">
+                    <button class="btn-save-key" onclick="syncGoogleFitWithToken()">連線</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- GPS Location, Search Distance & Transport Mode -->
+        <div class="side-card">
+            <div class="side-title">
+                <span>📍 GPS 定位與交通設定</span>
+                <button class="btn-save-key" style="padding: 3px 8px; font-size: 11px;" onclick="detectUserGPS()">📍 重新抓 GPS</button>
+            </div>
+            <div class="form-row input-grid-2">
+                <div>
+                    <label>交通方式</label>
+                    <select id="transportMode" onchange="onTransportChange()">
+                        <option value="walking" selected>🚶 步行</option>
+                        <option value="ubike">🚲 騎車 / YouBike</option>
+                        <option value="scooter">🛵 機車</option>
+                        <option value="driving">🚗 開車</option>
+                    </select>
+                </div>
+                <div>
+                    <label>搜尋距離範圍</label>
+                    <select id="radiusKm">
+                        <option value="0.5">0.5 km 內</option>
+                        <option value="1.2" selected>1.2 km 內</option>
+                        <option value="2.5">2.5 km 內</option>
+                        <option value="5.0">5.0 km 內</option>
+                        <option value="10.0">10.0 km 內</option>
+                    </select>
+                </div>
             </div>
             <div class="form-row">
                 <label>用餐時段</label>
                 <select id="mealType">
+                    <option value="breakfast">早餐 (25% 配額)</option>
                     <option value="lunch" selected>午餐 (40% 配額)</option>
                     <option value="dinner">晚餐 (35% 配額)</option>
-                    <option value="breakfast">早餐 (25% 配額)</option>
                 </select>
-            </div>
-            <div class="form-row">
-                <label>地標 / 商圈轉座標（選填，或直接輸入下方經緯度）</label>
-                <div class="api-key-group">
-                    <input type="text" id="inpLocationQuery" placeholder="例如：台大公館、大安森林公園" onkeydown="if(event.key==='Enter'){event.preventDefault();geocodeAddress();}">
-                    <button class="btn-save-key" onclick="geocodeAddress()">🔍 轉換</button>
-                </div>
             </div>
             <div class="form-row input-grid-2">
                 <div>
-                    <label>緯度 (Latitude)</label>
-                    <input type="number" id="inpLat" value="25.0135" step="0.0001" min="-90" max="90">
+                    <label>GPS 緯度 (Lat)</label>
+                    <input type="number" id="inpLat" value="25.0135" step="0.0001" min="-90" max="90" readonly>
                 </div>
                 <div>
-                    <label>經度 (Longitude)</label>
-                    <input type="number" id="inpLon" value="121.5342" step="0.0001" min="-180" max="180">
+                    <label>GPS 經度 (Lon)</label>
+                    <input type="number" id="inpLon" value="121.5342" step="0.0001" min="-180" max="180" readonly>
                 </div>
             </div>
             <div id="locStatusMsg" style="font-size: 11px; color: var(--text-sub); margin-top: 4px;">
-                自動檢索半徑 1.2 km（不足 4 筆自動擴大至 2.5 km）
-            </div>
-        </div>
-
-        <!-- Online Preference Weights -->
-        <div class="side-card">
-            <div class="side-title">🧠 個人化口味偏好記憶 (Online Weights)</div>
-            <div class="weights-strip">
-                <div class="weight-box">
-                    <div class="lbl">清淡健康</div>
-                    <div class="val" id="weightClean">0.500</div>
-                </div>
-                <div class="weight-box">
-                    <div class="lbl">傳統便當</div>
-                    <div class="val" id="weightSavory">0.500</div>
-                </div>
-                <div class="weight-box">
-                    <div class="lbl">高蛋白</div>
-                    <div class="val" id="weightProtein">0.500</div>
-                </div>
+                ⏳ 正在自動取得裝置 GPS 定位...
             </div>
         </div>
     </aside>
@@ -1027,6 +1058,9 @@ HTML_TEMPLATE = r"""
             if (el) el.remove();
         }
 
+        const FIT_OAUTH_ENABLED = {{ 'true' if fit_oauth_enabled else 'false' }};
+        let latestFitTelemetry = null;
+
         function getCustomCoordinates() {
             const lat = parseFloat(document.getElementById("inpLat").value);
             const lon = parseFloat(document.getElementById("inpLon").value);
@@ -1036,50 +1070,108 @@ HTML_TEMPLATE = r"""
             };
         }
 
+        function onTransportChange() {
+            const mode = document.getElementById("transportMode").value;
+            const radiusSel = document.getElementById("radiusKm");
+            // Suggest practical search distance based on selected transport mode
+            const defaultDist = { walking: "1.2", ubike: "2.5", scooter: "5.0", driving: "5.0" };
+            if (defaultDist[mode]) {
+                radiusSel.value = defaultDist[mode];
+            }
+        }
+
         function detectUserGPS() {
             const statusEl = document.getElementById("locStatusMsg");
             if (!navigator.geolocation) {
-                statusEl.innerText = "⚠️ 此瀏覽器不支援 GPS 定位，請直接輸入經緯度。";
+                statusEl.innerText = "⚠️ 此瀏覽器不支援 GPS 定位，已使用預設座標。";
                 return;
             }
-            statusEl.innerText = "⏳ 正在取得目前裝置 GPS 座標...";
+            statusEl.innerText = "⏳ 正在自動取得目前裝置 GPS 座標...";
             navigator.geolocation.getCurrentPosition(
                 (pos) => {
-                    document.getElementById("inpLat").value = pos.coords.latitude.toFixed(4);
-                    document.getElementById("inpLon").value = pos.coords.longitude.toFixed(4);
-                    statusEl.innerText = `✅ 已套用目前 GPS (${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)})`;
+                    const lat = pos.coords.latitude.toFixed(4);
+                    const lon = pos.coords.longitude.toFixed(4);
+                    document.getElementById("inpLat").value = lat;
+                    document.getElementById("inpLon").value = lon;
+                    statusEl.innerText = `✅ GPS 定位成功 (${lat}, ${lon})`;
                 },
                 (err) => {
-                    statusEl.innerText = `⚠️ 無法取得 GPS (${err.message})，請手動輸入經緯度。`;
+                    statusEl.innerText = `⚠️ 尚未授權 GPS (${err.message})，請允許瀏覽器定位後按「重新抓 GPS」。`;
                 },
-                { timeout: 8000 }
+                { enableHighAccuracy: true, timeout: 8000 }
             );
         }
 
-        async function geocodeAddress() {
-            const q = (document.getElementById("inpLocationQuery").value || "").trim();
-            const statusEl = document.getElementById("locStatusMsg");
-            if (!q) {
-                statusEl.innerText = "請輸入地標、商圈或地址名稱再按轉換。";
-                return;
+        function connectGoogleFit() {
+            if (FIT_OAUTH_ENABLED) {
+                window.location.href = "/auth/google-fit";
+            } else {
+                const box = document.getElementById("fitTokenBox");
+                box.style.display = box.style.display === "none" ? "block" : "none";
             }
-            statusEl.innerText = `🔍 正在查詢「${q}」座標...`;
+        }
+
+        function renderFitTelemetry(tele, errMsg) {
+            if (!tele) return;
+            latestFitTelemetry = tele;
+            document.getElementById("fitSteps").innerText = (tele.step_count ?? "--");
+            document.getElementById("fitKcal").innerText = (tele.active_calories_kcal ?? "--");
+            document.getElementById("fitHr").innerText = (tele.heart_rate_avg_bpm ?? "--");
+
+            const badge = document.getElementById("fitStatusBadge");
+            if (tele.fit_connected) {
+                badge.className = "status-pill status-online";
+                badge.innerText = "🟢 Fit 已連線";
+            } else {
+                badge.className = "status-pill status-local";
+                badge.innerText = "⚪ 未連結 Fit";
+            }
+
+            const levelEl = document.getElementById("fitAutoLevelBadge");
+            if (errMsg) {
+                levelEl.style.color = "#fbbf24";
+                levelEl.innerText = `⚠️ ${errMsg}（已自動降級靜態推估）`;
+            } else {
+                levelEl.style.color = tele.fit_connected ? "#6ee7b7" : "#93c5fd";
+                levelEl.innerText = tele.status_label || `自動判定：${tele.activity_level}`;
+            }
+        }
+
+        async function syncGoogleFit(explicitToken = "") {
             try {
-                const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(q)}`;
-                const res = await fetch(url, { headers: { "Accept-Language": "zh-TW" } });
-                const list = await res.json();
-                if (list && list.length > 0) {
-                    const lat = parseFloat(list[0].lat).toFixed(4);
-                    const lon = parseFloat(list[0].lon).toFixed(4);
-                    document.getElementById("inpLat").value = lat;
-                    document.getElementById("inpLon").value = lon;
-                    statusEl.innerText = `✅ 已定位至 (${lat}, ${lon})`;
-                } else {
-                    statusEl.innerText = `⚠️ 查無「${q}」，請嘗試較完整地名或直接輸入經緯度。`;
+                const body = { custom_profile: getCustomProfile() };
+                if (explicitToken) body.access_token = explicitToken;
+                const res = await fetch("/api/fit/sync", {
+                    method: "POST",
+                    headers: {"Content-Type": "application/json"},
+                    body: JSON.stringify(body)
+                });
+                const data = await res.json();
+                renderFitTelemetry(data.telemetry, data.error || "");
+                if (data.telemetry && data.telemetry.fit_connected) {
+                    document.getElementById("fitTokenBox").style.display = "none";
                 }
             } catch (e) {
-                statusEl.innerText = "⚠️ 座標查詢暫時失敗，請直接輸入經緯度。";
+                console.error("Fit sync error:", e);
             }
+        }
+
+        async function syncGoogleFitWithToken() {
+            const token = (document.getElementById("inpFitToken").value || "").trim();
+            if (!token) {
+                alert("請先貼上 Google Fit OAuth Access Token！");
+                return;
+            }
+            document.getElementById("inpFitToken").value = "";
+            await syncGoogleFit(token);
+        }
+
+        function autoSelectMealTypeByHour() {
+            const h = new Date().getHours();
+            const sel = document.getElementById("mealType");
+            if (h < 10) sel.value = "breakfast";
+            else if (h < 15) sel.value = "lunch";
+            else sel.value = "dinner";
         }
 
         async function sendChatMessage() {
@@ -1092,9 +1184,10 @@ HTML_TEMPLATE = r"""
             appendLoadingBubble();
 
             const customProfile = getCustomProfile();
-            const activity = document.getElementById("activityPreset").value;
             const mealType = document.getElementById("mealType").value;
             const coords = getCustomCoordinates();
+            const radiusKm = parseFloat(document.getElementById("radiusKm").value) || 1.2;
+            const transportMode = document.getElementById("transportMode").value || "walking";
 
             try {
                 const res = await fetch("/api/chat", {
@@ -1103,10 +1196,13 @@ HTML_TEMPLATE = r"""
                     body: JSON.stringify({
                         message: msg,
                         custom_profile: customProfile,
-                        activity_preset: activity,
+                        activity_preset: "google_fit_auto",
+                        live_telemetry: latestFitTelemetry,
                         meal_type: mealType,
                         lat: coords.lat,
                         lon: coords.lon,
+                        radius_km: radiusKm,
+                        transport_mode: transportMode,
                         allergens: getCheckedAllergens()
                     })
                 });
@@ -1120,7 +1216,7 @@ HTML_TEMPLATE = r"""
         }
 
         function renderAgentChatResponse(data) {
-            // Update Top Bar & Sidebar Weights
+            // Update Top Bar & Google Fit auto-detected panel
             if (data.metabolic_budget) {
                 document.getElementById("statTDEE").innerText = data.metabolic_budget.dynamic_tdee_kcal + " kcal";
                 document.getElementById("statBudget").innerText = data.metabolic_budget.target_meal_calories + " kcal";
@@ -1129,10 +1225,8 @@ HTML_TEMPLATE = r"""
                 document.getElementById("statSafe").innerText = data.spatial_context.safe_candidates_count + " 道";
                 document.getElementById("statRejected").innerText = data.spatial_context.clinical_rejected_count + " 道";
             }
-            if (data.drl_flavor_weights) {
-                document.getElementById("weightClean").innerText = data.drl_flavor_weights.light_clean.toFixed(3);
-                document.getElementById("weightSavory").innerText = data.drl_flavor_weights.bento_savory.toFixed(3);
-                document.getElementById("weightProtein").innerText = data.drl_flavor_weights.high_protein.toFixed(3);
+            if (data.telemetry) {
+                renderFitTelemetry(data.telemetry, "");
             }
 
             // Build Reasoning Trace HTML
@@ -1152,6 +1246,9 @@ HTML_TEMPLATE = r"""
             if (data.recommendations && data.recommendations.length > 0) {
                 const cardItems = data.recommendations.map((m, idx) => {
                     const rClass = idx === 0 ? "rank-1" : (idx === 1 ? "rank-2" : "rank-3");
+                    const tIcon = m.transport_icon || "🚶";
+                    const tLabel = m.transport_label || "步行";
+                    const tMin = m.travel_time_min || m.walking_time_min || 5;
                     return `
                         <div class="chat-meal-card">
                             <div>
@@ -1161,7 +1258,7 @@ HTML_TEMPLATE = r"""
                                 </div>
                                 <div style="font-weight: 700; font-size: 14.5px; color: #f8fafc;">${m.dish_name}</div>
                                 <div style="font-size: 11.5px; color: var(--text-sub); margin-top: 2px;">
-                                    🏪 ${m.store_name} · 🚶 ${m.distance_km}km (${m.walking_time_min}分) · NT$${m.price_twd}
+                                    🏪 ${m.store_name} · ${tIcon} ${m.distance_km}km (${tLabel}約${tMin}分) · NT$${m.price_twd}
                                 </div>
                                 <div class="nutri-mini-grid">
                                     <div><div class="n-lbl">熱量</div><div class="n-val" style="color:#38bdf8;">${m.calories_kcal}</div></div>
@@ -1172,7 +1269,7 @@ HTML_TEMPLATE = r"""
                             </div>
                             <div class="card-btn-row">
                                 <button class="card-btn c-accept" onclick="triggerCardFeedback('${m.meal_id}', '${m.dish_name}', 'accept')">✔️ 採納</button>
-                                <button class="card-btn c-oily" onclick="triggerCardFeedback('${m.meal_id}', '${m.dish_name}', 'too_oily')">🍳 太油/太鹹</button>
+                                <button class="card-btn c-oily" onclick="triggerCardFeedback('${m.meal_id}', '${m.dish_name}', 'too_oily')">🥗 想換更清淡</button>
                                 <button class="card-btn c-skip" onclick="triggerCardFeedback('${m.meal_id}', '${m.dish_name}', 'skip')">⏭️ 換別家</button>
                             </div>
                         </div>
@@ -1198,8 +1295,8 @@ HTML_TEMPLATE = r"""
 
         async function triggerCardFeedback(mealId, dishName, feedbackType) {
             const labelMap = {
-                "accept": `我決定採納【${dishName}】！`,
-                "too_oily": `我覺得【${dishName}】看起來太油太鹹了，請幫我調高清淡健康偏好並重推！`,
+                "accept": `我決定吃【${dishName}】！`,
+                "too_oily": `我覺得【${dishName}】偏油偏鹹，幫我換更清淡低油的選項！`,
                 "skip": `我想跳過【${dishName}】，換別家看看。`
             };
             appendUserBubble(labelMap[feedbackType]);
@@ -1210,15 +1307,12 @@ HTML_TEMPLATE = r"""
                     headers: {"Content-Type": "application/json"},
                     body: JSON.stringify({ meal_id: mealId, feedback_type: feedbackType })
                 });
-                // Follow up with conversational re-ranking
-                document.getElementById("chatInput").value = labelMap[feedbackType];
-                // Directly invoke /api/chat without duplicating user bubble
                 appendLoadingBubble();
                 const customProfile = getCustomProfile();
-                const activity = document.getElementById("activityPreset").value;
                 const mealType = document.getElementById("mealType").value;
                 const coords = getCustomCoordinates();
-                document.getElementById("chatInput").value = "";
+                const radiusKm = parseFloat(document.getElementById("radiusKm").value) || 1.2;
+                const transportMode = document.getElementById("transportMode").value || "walking";
 
                 const res = await fetch("/api/chat", {
                     method: "POST",
@@ -1226,10 +1320,13 @@ HTML_TEMPLATE = r"""
                     body: JSON.stringify({
                         message: labelMap[feedbackType],
                         custom_profile: customProfile,
-                        activity_preset: activity,
+                        activity_preset: "google_fit_auto",
+                        live_telemetry: latestFitTelemetry,
                         meal_type: mealType,
                         lat: coords.lat,
                         lon: coords.lon,
+                        radius_km: radiusKm,
+                        transport_mode: transportMode,
                         allergens: getCheckedAllergens()
                     })
                 });
@@ -1273,7 +1370,12 @@ HTML_TEMPLATE = r"""
             location.reload();
         }
 
-        window.onload = updateClinicalRuleBadges;
+        window.onload = () => {
+            updateClinicalRuleBadges();
+            autoSelectMealTypeByHour();
+            detectUserGPS();
+            syncGoogleFit();
+        };
     </script>
 </body>
 </html>
@@ -1347,11 +1449,101 @@ def build_profile_from_request(data: dict) -> dict:
 
 @app.route("/")
 def index():
+    fit_oauth_enabled = bool(
+        os.environ.get("GOOGLE_FIT_CLIENT_ID") and os.environ.get("GOOGLE_FIT_CLIENT_SECRET")
+    )
+    fit_connected = bool(
+        session.get("google_fit_token") or os.environ.get("GOOGLE_FIT_ACCESS_TOKEN")
+    )
     return render_template_string(
         HTML_TEMPLATE,
         gemini_configured=agent.drl.is_gemini_configured,
-        gemini_model=agent.drl.model_name
+        gemini_model=agent.drl.model_name,
+        fit_oauth_enabled=fit_oauth_enabled,
+        fit_connected=fit_connected
     )
+
+
+@app.route("/auth/google-fit")
+def auth_google_fit():
+    """Start Google Fit OAuth 2.0 authorization flow."""
+    client_id = os.environ.get("GOOGLE_FIT_CLIENT_ID", "").strip()
+    if not client_id:
+        return jsonify({
+            "status": "error",
+            "message": "尚未設定環境變數 GOOGLE_FIT_CLIENT_ID / GOOGLE_FIT_CLIENT_SECRET。"
+        }), 400
+    redirect_uri = os.environ.get(
+        "GOOGLE_FIT_REDIRECT_URI",
+        request.url_root.rstrip("/") + "/auth/google-fit/callback"
+    )
+    params = urllib.parse.urlencode({
+        "client_id": client_id,
+        "redirect_uri": redirect_uri,
+        "response_type": "code",
+        "scope": GOOGLE_FIT_SCOPES,
+        "access_type": "offline",
+        "prompt": "consent"
+    })
+    return redirect(f"https://accounts.google.com/o/oauth2/v2/auth?{params}")
+
+
+@app.route("/auth/google-fit/callback")
+def auth_google_fit_callback():
+    """Exchange Google Fit OAuth code for Bearer access_token stored safely in server session."""
+    code = request.args.get("code", "")
+    client_id = os.environ.get("GOOGLE_FIT_CLIENT_ID", "").strip()
+    client_secret = os.environ.get("GOOGLE_FIT_CLIENT_SECRET", "").strip()
+    redirect_uri = os.environ.get(
+        "GOOGLE_FIT_REDIRECT_URI",
+        request.url_root.rstrip("/") + "/auth/google-fit/callback"
+    )
+    if not code or not client_id or not client_secret:
+        return redirect("/")
+
+    try:
+        token_payload = urllib.parse.urlencode({
+            "code": code,
+            "client_id": client_id,
+            "client_secret": client_secret,
+            "redirect_uri": redirect_uri,
+            "grant_type": "authorization_code"
+        }).encode("utf-8")
+        req = urllib.request.Request(
+            "https://oauth2.googleapis.com/token",
+            data=token_payload,
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+            method="POST"
+        )
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            tok_data = json.loads(resp.read().decode("utf-8"))
+        if tok_data.get("access_token"):
+            session["google_fit_token"] = tok_data["access_token"]
+    except Exception:
+        pass
+    return redirect("/")
+
+
+@app.route("/api/fit/sync", methods=["POST"])
+def api_fit_sync():
+    """Fetch today's steps/calories/heart-rate from Google Fit and auto-classify activity level."""
+    data = request.get_json() or {}
+    user_profile = build_profile_from_request(data)
+    incoming_token = (data.get("access_token") or "").strip()
+    if incoming_token:
+        session["google_fit_token"] = incoming_token
+
+    token = session.get("google_fit_token") or os.environ.get("GOOGLE_FIT_ACCESS_TOKEN", "").strip()
+    if token:
+        tele, err = agent.iot.fetch_google_fit_today(token, user_profile=user_profile)
+        if tele is not None:
+            session["fit_telemetry"] = tele
+            return jsonify({"status": "success", "telemetry": tele})
+        fallback = agent.iot.static_estimate(user_profile)
+        return jsonify({"status": "fallback", "telemetry": fallback, "error": err})
+
+    fallback = agent.iot.static_estimate(user_profile)
+    return jsonify({"status": "unlinked", "telemetry": fallback})
 
 
 @app.route("/api/config", methods=["POST"])
@@ -1380,9 +1572,13 @@ def api_chat():
 
         lat = float(data.get("lat", 25.0135))
         lon = float(data.get("lon", 121.5342))
-        activity_preset = data.get("activity_preset", "moderate")
+        radius_km = max(0.3, min(10.0, float(data.get("radius_km", 1.2))))
+        transport_mode = str(data.get("transport_mode", "walking")).lower()
+        activity_preset = data.get("activity_preset", "google_fit_auto")
         meal_type = data.get("meal_type", "lunch")
         custom_allergens = data.get("allergens", None)
+        fit_token = session.get("google_fit_token") or os.environ.get("GOOGLE_FIT_ACCESS_TOKEN", "").strip() or None
+        live_telemetry = data.get("live_telemetry") or session.get("fit_telemetry")
 
         result = agent.chat(
             user_message=user_message,
@@ -1391,7 +1587,11 @@ def api_chat():
             user_lon=lon,
             activity_preset=activity_preset,
             meal_type=meal_type,
-            custom_allergens=custom_allergens
+            custom_allergens=custom_allergens,
+            radius_km=radius_km,
+            transport_mode=transport_mode,
+            fit_access_token=fit_token,
+            live_telemetry=live_telemetry
         )
         return jsonify(result)
     except Exception as exc:
@@ -1411,9 +1611,13 @@ def api_recommend():
 
     lat = float(data.get("lat", 25.0135))
     lon = float(data.get("lon", 121.5342))
-    activity_preset = data.get("activity_preset", "moderate")
+    radius_km = max(0.3, min(10.0, float(data.get("radius_km", 1.2))))
+    transport_mode = str(data.get("transport_mode", "walking")).lower()
+    activity_preset = data.get("activity_preset", "google_fit_auto")
     meal_type = data.get("meal_type", "lunch")
     custom_allergens = data.get("allergens", None)
+    fit_token = session.get("google_fit_token") or os.environ.get("GOOGLE_FIT_ACCESS_TOKEN", "").strip() or None
+    live_telemetry = data.get("live_telemetry") or session.get("fit_telemetry")
 
     result = agent.run_recommendation(
         user_profile=user_profile,
@@ -1421,7 +1625,11 @@ def api_recommend():
         user_lon=lon,
         activity_preset=activity_preset,
         meal_type=meal_type,
-        custom_allergens=custom_allergens
+        radius_km=radius_km,
+        custom_allergens=custom_allergens,
+        transport_mode=transport_mode,
+        fit_access_token=fit_token,
+        live_telemetry=live_telemetry
     )
     return jsonify(result)
 

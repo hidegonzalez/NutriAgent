@@ -72,26 +72,43 @@ class NutriAgent:
         radius_km: float = 1.2,
         custom_allergens: Optional[List[str]] = None,
         user_query: str = "",
-        enable_live_search: bool = False
+        enable_live_search: bool = False,
+        transport_mode: str = "walking",
+        fit_access_token: Optional[str] = None,
+        live_telemetry: Optional[Dict[str, Any]] = None
     ) -> Dict[str, Any]:
         """
         Execute full 8-stage recommendation workflow (Algorithm 1).
         Strictly enforces clinical & TFDA-11 allergen hard gate without rule relaxation.
+        Supports Google Fit auto-resolution, custom search radius, and transport mode.
         """
         active_profile = user_profile.copy()
         if custom_allergens is not None:
             active_profile["allergens"] = list(dict.fromkeys(custom_allergens))
 
-        # Step 1 (Alg 1 Lines 02-07): Ingest Wearable IoT Telemetry, Plausibility Check & Dynamic Budget
-        telemetry = self.iot.fetch_user_telemetry(active_profile, mock_preset=activity_preset)
+        # Step 1 (Alg 1 Lines 02-07): Ingest Wearable IoT Telemetry (Google Fit auto or preset),
+        # Plausibility Check & Dynamic Budget
+        if activity_preset == "google_fit_auto" or fit_access_token or live_telemetry is not None:
+            telemetry = self.iot.auto_resolve_telemetry(
+                active_profile,
+                fit_access_token=fit_access_token,
+                live_telemetry=live_telemetry
+            )
+        else:
+            telemetry = self.iot.fetch_user_telemetry(active_profile, mock_preset=activity_preset)
         budget = self.iot.calculate_dynamic_budget(active_profile, telemetry, meal_type=meal_type)
 
-        # Step 2 (Alg 1 Lines 08-09): Retrieve Spatial Nearby Candidates (1.2km -> 2.5km + optional live OSM search)
+        # Step 2 (Alg 1 Lines 08-09): Retrieve Spatial Nearby Candidates (radius_km & transport_mode)
         raw_candidates = self.lbs.retrieve_nearby_meals(
-            user_lat, user_lon, radius_km=radius_km, enable_live_search=enable_live_search
+            user_lat,
+            user_lon,
+            radius_km=radius_km,
+            enable_live_search=enable_live_search,
+            transport_mode=transport_mode
         )
         lbs_source = getattr(self.lbs, "last_search_source", "local_catalog")
         live_places = getattr(self.lbs, "last_live_places", [])
+        transport_meta = self.lbs.get_transport_meta(transport_mode)
 
         # Step 3 (Alg 1 Line 10 & Alg 2): Enforce Deterministic Clinical & Allergen Hard-Constraint Gate
         safe_candidates = self.clinical_rules.filter_safe_candidates(raw_candidates, active_profile)
@@ -120,6 +137,9 @@ class NutriAgent:
                 "spatial_context": {
                     "user_lat": user_lat,
                     "user_lon": user_lon,
+                    "radius_km": radius_km,
+                    "transport_mode": transport_mode,
+                    "transport_label": transport_meta["label"],
                     "lbs_source": lbs_source,
                     "live_nearby_places": live_places[:8],
                     "total_nearby_found": len(raw_candidates),
@@ -166,6 +186,9 @@ class NutriAgent:
             "spatial_context": {
                 "user_lat": user_lat,
                 "user_lon": user_lon,
+                "radius_km": radius_km,
+                "transport_mode": transport_mode,
+                "transport_label": transport_meta["label"],
                 "lbs_source": lbs_source,
                 "live_nearby_places": live_places[:8],
                 "total_nearby_found": len(raw_candidates),
@@ -243,9 +266,11 @@ class NutriAgent:
                 f"血脂保護：飽和脂肪僅 {meal.get('saturated_fat_g', 0)}g (低於 5.0g 上限)"
             )
 
-        # 6. Distance & Time
+        # 6. Distance & Transport ETA
+        t_label = meal.get("transport_label", "步行")
+        t_min = meal.get("travel_time_min", meal.get("walking_time_min", 5))
         reasons.append(
-            f"實體可購性：距離 {meal.get('distance_km', 0.5)} 公里 (步行約 {meal.get('walking_time_min', 5)} 分鐘)"
+            f"實體可購性：距離 {meal.get('distance_km', 0.5)} 公里 ({t_label}約 {t_min} 分鐘)"
         )
 
         prefix = f"【第 {rank} 推薦：{meal['dish_name']}】"
@@ -295,17 +320,20 @@ class NutriAgent:
         user_profile: Dict[str, Any],
         user_lat: float = 25.0135,
         user_lon: float = 121.5342,
-        activity_preset: str = "moderate",
+        activity_preset: str = "google_fit_auto",
         meal_type: str = "lunch",
-        custom_allergens: Optional[List[str]] = None
+        custom_allergens: Optional[List[str]] = None,
+        radius_km: float = 1.2,
+        transport_mode: str = "walking",
+        fit_access_token: Optional[str] = None,
+        live_telemetry: Optional[Dict[str, Any]] = None
     ) -> Dict[str, Any]:
         """
         Multi-turn ChatGPT-style Conversational Agent Entrypoint.
         1. Parses natural language intent & context overrides from `user_message`.
-        2. Applies feedback updates if user expressed dissatisfaction ("太油了", "換一家", etc.).
-        3. Executes the 8-stage clinical/IoT/LBS pipeline.
-        4. Generates a grounded conversational response (via Gemini API or deterministic synthesizer)
-           and returns structured reasoning trace + Top-3 interactive cards.
+        2. Resolves Google Fit telemetry automatically (or uses provided preset).
+        3. Executes the 8-stage clinical/IoT/LBS pipeline using GPS, custom radius, and transport mode.
+        4. Generates a grounded conversational response and returns structured reasoning trace + Top-3 cards.
         """
         intent_info = self.drl.parse_conversation_intent(user_message)
         reasoning_trace = []
@@ -322,8 +350,9 @@ class NutriAgent:
             if det_allg not in effective_allergens:
                 effective_allergens.append(det_allg)
 
+        t_meta = self.lbs.get_transport_meta(transport_mode)
         reasoning_trace.append(
-            f"🔍 **意圖解析 (Intent NLU)**：判定意圖為 `{intent_info['intent']}`｜時段 `{effective_meal_type}`｜活動模式 `{effective_activity}`"
+            f"🔍 **意圖解析 (Intent NLU)**：判定意圖為 `{intent_info['intent']}`｜時段 `{effective_meal_type}`｜交通 `{t_meta['icon']} {t_meta['label']}`｜搜尋半徑 `{radius_km} km`"
         )
 
         # If user message is feedback on previous recommendation, update weights first
@@ -333,20 +362,23 @@ class NutriAgent:
             target_id = self.last_recommended_meals[0]["meal_id"]
             feedback_update_info = self.handle_user_feedback(target_id, fb_type)
             reasoning_trace.append(
-                f"🧠 **線上偏好更新 (Algorithm 3)**：收到 `{fb_type}` 回饋 (Reward `{feedback_update_info.get('reward_assigned')}`)，"
-                f"權重更新為 清淡={self.drl.user_flavor_weights[0]:.2f}, 便當={self.drl.user_flavor_weights[1]:.2f}, 高蛋白={self.drl.user_flavor_weights[2]:.2f}"
+                f"🧠 **回饋調適**：已記錄 `{fb_type}` 回饋並重新排序周邊安全餐點"
             )
 
-        # Execute 8-stage recommendation pipeline (with real-time OSM store search enabled for any GPS coordinate)
+        # Execute 8-stage recommendation pipeline (with real-time OSM store search & Google Fit auto-detection)
         rec_result = self.run_recommendation(
             user_profile=user_profile,
             user_lat=effective_lat,
             user_lon=effective_lon,
             activity_preset=effective_activity,
             meal_type=effective_meal_type,
+            radius_km=radius_km,
             custom_allergens=effective_allergens,
             user_query=user_message,
-            enable_live_search=True
+            enable_live_search=True,
+            transport_mode=transport_mode,
+            fit_access_token=fit_access_token,
+            live_telemetry=live_telemetry
         )
 
         budget = rec_result["metabolic_budget"]
@@ -359,11 +391,12 @@ class NutriAgent:
             "chain_standard_fallback": "所在區域全台連鎖超商標準鮮食檢索"
         }.get(spatial.get("lbs_source", "local_catalog"), "空間檢索")
 
+        fit_src_label = "Google Fit 即時自動判斷" if telemetry.get("fit_connected") else "穿戴式自動判斷 (未連結 Fit 降級備援)"
         reasoning_trace.append(
-            f"⌚ **穿戴式 IoT 與動態代謝 (Algorithm 1 L02–07)**：步數 `{telemetry['step_count']}` 步、活動消耗 `{telemetry['active_calories_kcal']} kcal` (經 0.65 阻尼折算) → 動態 TDEE `{budget['dynamic_tdee_kcal']} kcal`，當餐預算 `{budget['target_meal_calories']} kcal`"
+            f"⌚ **穿戴式 IoT ({fit_src_label}) 與動態代謝**：自動判定 `{telemetry.get('activity_level', 'moderate')}`｜步數 `{telemetry['step_count']}` 步、活動消耗 `{telemetry['active_calories_kcal']} kcal` (×0.65 阻尼) → 動態 TDEE `{budget['dynamic_tdee_kcal']} kcal`，當餐預算 `{budget['target_meal_calories']} kcal`"
         )
         reasoning_trace.append(
-            f"📍 **LBS 空間檢索 ({lbs_source_label}) 與臨床硬閘門 (Algorithm 2)**：於座標 `({effective_lat:.4f}, {effective_lon:.4f})` 周邊檢索 `{spatial['total_nearby_found']}` 道餐點 → 臨床與 TFDA 過敏原硬約束剔除 `{spatial['clinical_rejected_count']}` 道 → 安全候選池剩餘 `{spatial['safe_candidates_count']}` 道 (CVR = 0.0%, AVR = 0.0%)"
+            f"📍 **GPS 空間檢索 ({lbs_source_label} · 半徑 {radius_km} km / {t_meta['label']}) 與臨床硬閘門**：於 `({effective_lat:.4f}, {effective_lon:.4f})` 檢索 `{spatial['total_nearby_found']}` 道餐點 → 臨床與過敏硬約束剔除 `{spatial['clinical_rejected_count']}` 道 → 安全候選池剩餘 `{spatial['safe_candidates_count']}` 道 (CVR = 0.0%, AVR = 0.0%)"
         )
         reasoning_trace.append(
             f"🤖 **Gemini 語義排序與數值接地檢查 (Algorithm 1 L14–22)**：{'已連線 Gemini API (' + self.drl.model_name + ')' if self.drl.is_gemini_configured else '內建臨床語義推論引擎'} 完成 Top-3 排序，並通過 `numbers_in(E) == db_values(R)` 一致性驗證"

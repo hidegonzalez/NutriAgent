@@ -569,7 +569,8 @@ class GeminiRecommender(BaseRecommender):
                         "store_name": r["store_name"],
                         "price_twd": r["price_twd"],
                         "distance_km": r["distance_km"],
-                        "walking_time_min": r["walking_time_min"],
+                        "transport_label": r.get("transport_label", "步行"),
+                        "travel_time_min": r.get("travel_time_min", r.get("walking_time_min", 5)),
                         "calories_kcal": r["calories_kcal"],
                         "protein_g": r["protein_g"],
                         "fat_g": r["fat_g"],
@@ -639,9 +640,11 @@ class GeminiRecommender(BaseRecommender):
         else:
             lines.append("")
             for r in recs:
+                t_label = r.get("transport_label", "步行")
+                t_min = r.get("travel_time_min", r.get("walking_time_min", 5))
                 lines.append(
                     f"### 🥇 Top {r['rank']}：{r['dish_name']}（NT$ {r['price_twd']}）\n"
-                    f"- **門市與距離**：{r['store_name']}（距離 `{r['distance_km']} km`，步行約 `{r['walking_time_min']}` 分鐘）\n"
+                    f"- **門市與距離**：{r['store_name']}（距離 `{r['distance_km']} km`，{t_label}約 `{t_min}` 分鐘）\n"
                     f"- **精確營養標示**：熱量 `{r['calories_kcal']} kcal` ｜ 蛋白質 `{r['protein_g']} g` ｜ 脂肪 `{r['fat_g']} g` ｜ 鈉 `{r['sodium_mg']} mg`\n"
                     f"- **臨床決策理由**：{r['clinical_explanation']}"
                 )

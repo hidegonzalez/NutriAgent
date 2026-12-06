@@ -208,6 +208,34 @@ class TestNutriAgent(unittest.TestCase):
         self.assertEqual(len(res["recommendations"]), 0)
         self.assertGreater(len(res["order_tips"]), 0)
 
+    def test_11_google_fit_auto_activity_classification(self):
+        """Verify automatic activity classification from wearable metrics without manual dropdowns."""
+        pipe = IoTPipeline()
+        self.assertEqual(pipe.classify_activity_level(1500, 90, 68)[0], "sedentary")
+        self.assertEqual(pipe.classify_activity_level(6500, 300, 82)[0], "moderate")
+        self.assertEqual(pipe.classify_activity_level(12500, 620, 112)[0], "high_active")
+
+        p = self.profiles["P_004_FITNESS_ATHLETE"]
+        auto_tele = pipe.auto_resolve_telemetry(
+            p,
+            live_telemetry={"step_count": 13000, "active_calories_kcal": 610, "heart_rate_avg_bpm": 118, "fit_connected": True}
+        )
+        self.assertEqual(auto_tele["activity_level"], "high_active")
+        self.assertTrue(auto_tele["plausibility_passed"])
+
+    def test_12_transport_mode_and_radius_eta(self):
+        """Verify transport mode ETA calculation (scooter faster than walking) and custom radius."""
+        lbs = SpatialLBSEngine()
+        walk_meals = lbs.retrieve_nearby_meals(25.0135, 121.5342, radius_km=2.5, transport_mode="walking")
+        scooter_meals = lbs.retrieve_nearby_meals(25.0135, 121.5342, radius_km=5.0, transport_mode="scooter")
+        self.assertGreater(len(walk_meals), 0)
+        self.assertGreater(len(scooter_meals), 0)
+        # Find a meal ~0.9 km away (FM_001) to compare walking vs scooter ETA
+        w_fm = next(m for m in walk_meals if m["meal_id"] == "FM_001")
+        s_fm = next(m for m in scooter_meals if m["meal_id"] == "FM_001")
+        self.assertEqual(s_fm["transport_label"], "機車")
+        self.assertLess(s_fm["travel_time_min"], w_fm["travel_time_min"])
+
 
 if __name__ == "__main__":
     unittest.main()
