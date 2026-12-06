@@ -1,58 +1,25 @@
-# Capability: Clinical Rules & Medical Nutrition Therapy (MNT)
+# Capability: Clinical Rules, Medical Nutrition Therapy (MNT) & TFDA-11 Allergen Gate
 Capability Path: `openspec/specs/clinical-rules/spec.md`
 
 ## Overview
-Enforces deterministic clinical constraint gating to prune meals that violate user health checkup red flags and declared food allergens before recommendation scoring.
+Enforces deterministic clinical constraint gating (2025 AHA/ACC Hypertension, ADA 2026 Pre-Diabetes, 2020 ACR Gout, LDL-C Hyperlipidemia, CKD `eGFR < 60`) and Taiwan FDA (TFDA) 11 mandatory food allergen alias isolation before AI scoring. Never relaxes clinical or allergen rules when the safe pool is empty.
 
 ---
 
-### Requirement: Clinical Hard-Constraint Pruning
-The system SHALL evaluate candidate meals against user clinical checkup metrics and SHALL reject any meal violating safety thresholds with zero exceptions.
+### Requirement: Clinical Hard-Constraint Pruning (Never-Relax Invariant)
+The system SHALL evaluate candidate meals against user clinical metrics and declared TFDA-11 allergens, rejecting any violation with zero exceptions (`CVR = 0.0%`, `AVR = 0.0%`).
 
-#### Scenario: Stage-1 Hypertension Sodium and Fat Restriction
-- **GIVEN** a user health profile with systolic blood pressure $\ge 130\,\text{mmHg}$ or diastolic $\ge 85\,\text{mmHg}$
-- **WHEN** the clinical rules engine filters candidate meals
-- **THEN** every accepted meal in the Safe Candidate Pool SHALL have sodium content $\le 700\,\text{mg}$
-- **AND** the system SHALL reject all deep-fried meals (`is_deep_fried == True`)
+#### Scenario: Multi-Disease & TFDA-11 Allergen Gate
+- **GIVEN** a user health profile (preset or user-submitted `custom_profile`)
+- **WHEN** `filter_safe_candidates()` executes
+- **THEN** hypertension ($\text{SBP} \ge 130$ or $\text{DBP} \ge 85$) SHALL reject `sodium_mg > 700` or `is_deep_fried == True`
+- **AND** pre-diabetes ($\text{FG} \ge 100$) SHALL reject `glycemic_index == "High"` or `added_sugar_g > 5.0`
+- **AND** gout ($\text{UA} \ge 7.0$) SHALL reject `purine_level == "High"`
+- **AND** hyperlipidemia ($\text{LDL} \ge 130$) SHALL reject `saturated_fat_g > 5.0` or `is_deep_fried == True`
+- **AND** CKD (`egfr_ml_min < 60`) SHALL reject high potassium or high phosphorus items
+- **AND** any declared TFDA-11 allergen (or alias) SHALL be rejected immediately
 
-#### Scenario: Pre-Diabetes and Insulin Resistance Restriction
-- **GIVEN** a user health profile with fasting blood glucose $\ge 100\,\text{mg/dL}$
-- **WHEN** candidate meals are evaluated
-- **THEN** any meal labeled with High Glycemic Index (`glycemic_index == "High"`) SHALL be rejected
-- **AND** any meal with added sugar $> 5.0\,\text{g}$ SHALL be rejected
-
-#### Scenario: Hyperuricemia and Gout Protection
-- **GIVEN** a user health profile with serum uric acid $\ge 7.0\,\text{mg/dL}$
-- **WHEN** candidate meals are evaluated
-- **THEN** any meal labeled with High Purine level (`purine_level == "High"`) SHALL be rejected
-
-#### Scenario: Hyperlipidemia Lipoprotein Control
-- **GIVEN** a user health profile with LDL cholesterol $\ge 130\,\text{mg/dL}$
-- **WHEN** candidate meals are evaluated
-- **THEN** any meal with saturated fat $> 5.0\,\text{g}$ SHALL be rejected
-
----
-
-### Requirement: Food Allergen Gating
-The system SHALL accept user-declared food allergens and SHALL strictly reject any candidate meal containing one or more of the specified allergens.
-
-#### Scenario: Seafood Allergy Isolation
-- **GIVEN** a user health profile with declared allergen `"seafood"`
-- **WHEN** candidate meals are evaluated
-- **THEN** any meal containing `"seafood"`, `"fish"`, or `"shellfish"` in its `allergens` list SHALL be rejected
-- **AND** the rejection explanation SHALL state that the meal contains the allergen
-
-#### Scenario: Peanuts and Tree Nuts Allergy Isolation
-- **GIVEN** a user profile with declared allergen `"peanuts"`
-- **WHEN** candidate meals are evaluated
-- **THEN** any meal with `"peanuts"` or `"nuts"` in its `allergens` list SHALL be rejected
-
----
-
-### Requirement: Zero Clinical Violation Rate (CVR)
-The system SHALL maintain a Clinical Violation Rate (CVR) of exactly $0.0\%$ in all final recommendations, encompassing both medical conditions and declared food allergens.
-
-#### Scenario: Verification of zero violation across patient cohorts
-- **GIVEN** synthetic test profiles across hypertension, pre-diabetes, gout, and allergen constraints
-- **WHEN** recommendations are produced by the agent
-- **THEN** none of the recommended Top-3 meals SHALL violate the user's clinical conditions or allergen declarations
+#### Scenario: Empty Safe Candidate Pool
+- **GIVEN** a scenario where zero candidates pass clinical and allergen rules
+- **WHEN** `run_recommendation()` executes
+- **THEN** the system SHALL NOT relax rules and SHALL return `status == "no_compliant_meal"`, `recommendations == []`, and actionable `order_tips`

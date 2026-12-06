@@ -1,15 +1,16 @@
 schema_version: "1.0"
 project:
   name: "NutriAgent"
-  description: "結合穿戴式 IoT、臨床營養規則與 Google Gemini API 之即時外食對談決策代理人"
-  version: "2.0.0"
+  description: "結合多平台穿戴式 IoT、臨床營養規則、全台即時 LBS 與 Google Gemini API 之即時外食對談決策代理人"
+  version: "2.1.0"
 context:
-  domain: "Clinical Nutrition (MNT), Wearable IoT Telemetry, Google Gemini Conversational AI & Contextual Bandits"
+  domain: "Clinical Nutrition (MNT), Multi-Platform Wearable IoT Telemetry, Real-Time Spatial LBS, Google Gemini Conversational AI"
   standards:
     - "RFC 2119 Key Words for Requirement Levels"
     - "2025 AHA/ACC Hypertension & DASH Dietary Guidelines (Sodium <= 700mg/meal)"
     - "ADA 2026 Standards of Care in Diabetes (Low-GI & Added Sugar <= 5g)"
     - "2020 ACR Gout Management Guideline (Low/Medium Purine)"
+    - "KDIGO CKD Stage 3+ Potassium/Phosphorus Guardrail (eGFR < 60)"
     - "Taiwan FDA (TFDA) 11 Mandatory Food Allergen Categories"
 workflows:
   spec_driven: true

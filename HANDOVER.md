@@ -4,20 +4,22 @@
 
 ---
 
-## 1. 目前專案版本與最新進度摘要 (Current Status: v2.0)
+## 1. 目前專案版本與最新進度摘要 (Current Status: v2.1 — Live on Render)
 
-本專案已完成 **`openspec/changes/gemini-chat-agent-v2`** 升級，核心狀態如下：
+* **線上公開網址**：https://nutriagent-ahgu.onrender.com
+* **GitHub 儲存庫**：https://github.com/hidegonzalez/NutriAgent
+
+本專案已完成 **`openspec/changes/gemini-chat-agent-v2`** 與 **`openspec/changes/v2.1-live-lbs-wearable-hub`** 兩階段完整升級（所有演進歷史皆已收錄於 `openspec/changes/`），核心狀態如下：
 1. **100% 對齊新版 [`NutriAgent_Proposal.docx`](file:///c:/Users/User/Desktop/物聯網應用與資料分析/FinalProject/NutriAgent_Proposal.docx) 演算法規範 (Algorithm 1–3)**：
-   - **穿戴式 IoT 跨感測器合理性檢查 (`plausibility_check`)**：自動比對步數與平均心率，識破並修正「手機放車架震動步數暴增但心率維持靜止」之偽訊號，並支援穿戴資料逾時降級旗標 (`low_confidence = True`)。
+   - **6 大主流穿戴式健康平台統一串接與自動活動判定 (`src/iot_pipeline.py`)**：整合 Google Fit、Fitbit、Strava、Oura Ring（OAuth 2.0 / Bearer API）及 Apple Health、Android Health Connect（裝置 Webhook `POST /api/wearable/push`），全部經過 `plausibility_check()` 行車震動過濾與 `classify_activity_level()` 自動判定活動等級。
    - **動態 TDEE 與單餐上限**：採用 Mifflin-St Jeor 公式計算 BMR，活動熱量乘以 `0.65` 阻尼係數，並強制執行單餐 `900 kcal` 生理吸收上限。
-   - **確定性臨床硬閘門與「安全池為空絕不放寬規則」**：涵蓋 2025 AHA/ACC 高血壓（單餐鈉 $\le 700\text{ mg}$ 且非油炸）、ADA 2026 糖尿病前期（排除高 GI 與添加糖 $> 5\text{ g}$）、2020 ACR 痛風（排除高普林）、高血脂（飽和脂肪 $\le 5\text{ g}$）、慢性腎臟病 CKD（`eGFR < 60` 排除高鉀高磷）與 **衛福部 TFDA 11 類強制過敏原**。當安全候選池為空時，絕不放寬醫療規則，改回傳 `status="no_compliant_meal"` 與定製化點餐減害建議 (`order_tips`)。
-   - **數值接地一致性檢查 (`verify_explanation_consistency`)**：確保推薦理由中的所有熱量、蛋白質、鈉含量數值 100% 來自資料庫，杜絕語言模型數值幻覺。
-2. **以 Google Gemini API 取代 PyTorch 深度神經網路 (`src/recommender.py`)**：
-   - 移除沉重的 PyTorch 神經網路依賴，改為實作 `GeminiRecommender`（保留 `DRLRecommender` 相容別名）。
-   - 支援串接 `gemini-2.5-flash` / `gemini-2.0-flash` / `gemini-1.5-pro` 進行自然語言意圖解析、語義渴望評分、線上偏好權重更新（`w = [清淡健康, 傳統便當, 高蛋白]`）與接地臨床衛教對話生成。
-   - **免金鑰離線備援**：未設定 `GEMINI_API_KEY` 時，系統自動切換為內建的確定性臨床語義推論引擎，確保在任何測試環境、助教電腦或無網路環境下皆可毫秒級（`0.21 ms`）執行。
-3. **ChatGPT 風格多輪對談式 AI Agent 介面 (`app.py`)**：
-   - 支援自然語言多輪對話、快捷提問晶片（Prompt Chips）、可展開的 **8 階段臨床推理軌跡 (Reasoning Trace)**，以及對話串內嵌的 **Top-3 互動推薦卡片**（可直接點擊「✔️ 採納」、「🍳 太油/太鹹」、「⏭️ 換別家」或用文字對話即時調整偏好權重）。
+   - **確定性臨床硬閘門與「安全池為空絕不放寬規則」**：涵蓋 2025 AHA/ACC 高血壓、ADA 2026 糖尿病前期、2020 ACR 痛風、高血脂、CKD (`eGFR < 60`) 與 **衛福部 TFDA 11 類強制過敏原**（`CVR = 0.0%`, `AVR = 0.0%`）。
+   - **數值接地一致性檢查 (`verify_explanation_consistency`)**：確保推薦理由中的熱量與鈉含量 100% 來自資料庫。
+2. **後端自動隱藏連線 Google Gemini API (`src/recommender.py`, `.env`)**：
+   - 支援 `AQ.` 與 `AIza` 格式金鑰，預設使用 `gemini-3.5-flash-lite` 並內建多模型自動備援；前端完全隱藏 API Key，僅從後端 `.env` 或 Render 環境變數安全載入。
+3. **純 GPS 定位＋距離／交通方式＋全台即時 LBS 搜尋 (`src/spatial_lbs.py`, `app.py`)**：
+   - 使用者可自訂輸入身高體重與健檢紅字、自動抓取裝置 GPS、自選搜尋半徑（`0.5–10 km`）與交通方式（步行／騎車／機車／開車），並串接 OpenStreetMap Overpass API 即時搜尋全台灣周邊實體門市。
+   - 全部 `13/13` 自動化單元測試與 `scripts/deploy_check.py` 4 階段安全審查全數通過。
 
 ---
 

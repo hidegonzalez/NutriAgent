@@ -1,0 +1,22 @@
+change_id: "v2.1-live-lbs-wearable-hub"
+title: "NutriAgent v2.1: 自訂健檢輸入、GPS 距離與交通模式、全台即時 LBS 搜尋、6 大穿戴平台自動同步與 Render 雲端上線"
+status: "completed"
+created_at: "2026-12-06"
+author: "Student Developer & Antigravity AI Agent"
+commits:
+  - "8c627ba: NutriAgent v2.0 Gemini conversational agent, Proposal DOCX sync, and Render cloud deployment"
+  - "934984f: Replace preset profile dropdown with direct user health & checkup input form"
+  - "2a8ab2a: Allow user custom GPS coordinates, address geocoding, and geolocation lookup"
+  - "6faeb88: Fix LBS infinite recursion outside 2.5km and add JSON error guard"
+  - "b246ac5: Add real-time Taiwan Overpass store search, reverse geocoding, and zero-allergen low-carb catalog items"
+  - "c3dcff6: Remove preference weights UI, add GPS/distance/transport mode, and integrate Google Fit auto activity detection"
+  - "a41d722: Integrate 6 mainstream wearable platforms (Google Fit, Apple Health, Health Connect, Fitbit, Strava, Oura)"
+scope:
+  in_scope:
+    - "Hidden server-side `.env` Gemini API auto-connection (`gemini-3.5-flash-lite` + auto model fallback) and Render Blueprint deployment (`render.yaml`, `Procfile`, `/healthz`, `scripts/deploy_check.py`)"
+    - "Replace fixed clinical profile dropdown and online preference weights panel with direct user anthropometric & checkup input form with live clinical rule badges"
+    - "Automatic browser GPS location + user-selectable search distance (0.5-10 km) and transport mode (walking / ubike / scooter / driving) with dynamic ETA calculation"
+    - "Real-time Taiwan-wide OpenStreetMap Overpass store discovery, reverse geocoding fallback, and zero-allergen low-carb convenience store meals"
+    - "Unified 6-platform wearable IoT hub (Google Fit, Fitbit, Strava, Oura OAuth 2.0 / Bearer APIs + Apple Health & Android Health Connect device webhooks) with automatic activity level classification"
+  out_of_scope:
+    - "Native mobile iOS/Android client compilation"

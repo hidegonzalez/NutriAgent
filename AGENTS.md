@@ -1,30 +1,29 @@
 # AGENTS.md - Developer & AI Agent Collaboration Directive
 
 > **Target Audience**: AI Coding Assistants (Antigravity, Cursor, Claude Code, Cline, GitHub Copilot, Windsurf) and Human Successors.  
-> **Repository Standard**: Spec-Driven Development via **OpenSpec (v1.0)** — Current Architecture Version: **v2.0 (Gemini API + ChatGPT-style Conversational Agent + Updated Proposal DOCX Sync)**.  
-> **Core Mandate**: *Any AI agent modifying or optimizing this repository SHALL follow this protocol to ensure 100% reproducibility, zero clinical/allergen regression (`CVR = 0.0%`, `AVR = 0.0%`), numerical consistency (`numbers_in(E) == db_values(R)`), and clean handover.*
+> **Repository Standard**: Spec-Driven Development via **OpenSpec (v1.0)** — Current Architecture Version: **v2.1 (Multi-Wearable IoT Hub + Real-Time Taiwan LBS + Custom Health Form + Render Live Deployment)**.  
+> **Live Production URL**: `https://nutriagent-ahgu.onrender.com` (Repo: `https://github.com/hidegonzalez/NutriAgent`)  
+> **Core Mandate**: *Any AI agent modifying or optimizing this repository SHALL follow this protocol to ensure 100% reproducibility, zero clinical/allergen regression (`CVR = 0.0%`, `AVR = 0.0%`), numerical consistency (`numbers_in(E) == db_values(R)`), zero secret leaks (`scripts/deploy_check.py`), and clean handover.*
 
 ---
 
-## 1. System Identity & Architecture Map (v2.0 Current State)
+## 1. System Identity & Architecture Map (v2.1 Current State)
 
 * **System Name**: **NutriAgent** (Domain AI Agent for Real-Time Wearable IoT & Clinical Dietary Decision)
 * **Core Paradigm**: `AI Agent + Domain Knowledge + Data Analytics + Real-World Application`
-* **Architecture Flow (Algorithm 1–3 from `NutriAgent_Proposal.docx` + Gemini Conversational Agent)**:
-  $$\text{User Chat / Context} \rightarrow \text{IoT Adapter \& Plausibility Check} \rightarrow \text{Dynamic TDEE (0.65 Damping \& 900 kcal Cap)} \rightarrow \text{Spatial LBS (1.2km/2.5km)} \rightarrow \text{Deterministic Clinical \& TFDA-11 Allergen Hard Gate (Never Relax)} \rightarrow \text{Gemini API Contextual Ranking \& Grounded Dialogue} \rightarrow \text{ChatGPT-Style UI \& Closed-Loop Feedback}$$
+* **Architecture Flow (Algorithm 1–3 from `NutriAgent_Proposal.docx` + Gemini Conversational Agent + v2.1 Multi-Wearable & Live LBS)**:
+  $$\text{User Chat & Custom Health Form} \rightarrow \text{6-Platform Wearable Hub \& Plausibility Check} \rightarrow \text{Dynamic TDEE (0.65 Damping \& 900 kcal Cap)} \rightarrow \text{GPS + Radius/Transport + Live Taiwan OSM LBS} \rightarrow \text{Deterministic Clinical \& TFDA-11 Allergen Hard Gate (Never Relax)} \rightarrow \text{Gemini API (gemini-3.5-flash-lite) Grounded Dialogue} \rightarrow \text{ChatGPT-Style UI on Render}$$
 
-### What Was Completed in v2.0 (`openspec/changes/gemini-chat-agent-v2`)
-1. **Synced with Updated `NutriAgent_Proposal.docx`**:
-   - **Never-Relax Safety Gate**: Removed the legacy fallback that relaxed rules when `SafePool` was empty. Now returns `status="no_compliant_meal"` with actionable `order_tips` (`src/clinical_rules.py`, `src/agent.py`).
-   - **TFDA 11 Mandatory Allergens**: Expanded allergen alias taxonomy to cover all 11 Taiwan FDA mandatory categories (`crustacean`, `mango`, `peanuts`, `dairy`, `egg`, `tree_nuts`, `sesame`, `gluten`, `soy`, `fish`, `sulfites`) plus composite `"seafood"`.
-   - **CKD Rule**: Added Chronic Kidney Disease (`eGFR < 60`) high-potassium / high-phosphorus restriction.
-   - **IoT Plausibility Check & 900 kcal Cap**: Added `plausibility_check()` (filtering vehicle vibration step artifacts by comparing step count against heart rate), `LOW_CONF` offline fallback flag, and single-meal `900.0 kcal` physiological cap (`src/iot_pipeline.py`).
-   - **Numerical Consistency Verification**: Added `NutriAgent.verify_explanation_consistency()` enforcing `assert numbers_in(E) == db_values(R)`.
-2. **Replaced PyTorch Neural Network with Google Gemini API (`src/recommender.py`)**:
-   - Removed `torch` / `NutriQNetwork` dependency.
-   - Implemented `GeminiRecommender` (aliased as `DRLRecommender` for backward compatibility) connecting to Google Gemini REST API (`gemini-2.5-flash` / `gemini-2.0-flash`) for NLU intent parsing, semantic craving scoring, online preference weight updates (`user_flavor_weights = [light_clean, bento_savory, high_protein]`), and grounded conversational response generation. Includes a deterministic zero-latency local fallback when `GEMINI_API_KEY` is not set.
-3. **Upgraded `app.py` to a ChatGPT-Style Conversational AI Agent UI**:
-   - Multi-turn chat interface (`/api/chat`, `/api/config`, `/api/recommend`, `/api/feedback`) with collapsible 8-stage Agent Reasoning Trace, embedded interactive Top-3 meal cards, prompt chips, and sidebar controls for Gemini API Key, clinical profiles, and TFDA-11 allergens.
+### OpenSpec Version History (All Recorded in `openspec/changes/`)
+1. `proposal-nutriagent-v1` (v1.0): Initial 8-stage prototype, clinical rules, LBS, PyTorch DQN, Flask Web Cockpit.
+2. `add-allergen-filtering` (v1.1): Zero-tolerance food allergen alias isolation (`AVR = 0.0%`).
+3. `agentic-continuity-optimization` (v1.2): `AGENTS.md`, `benchmark.py`, `HANDOVER.md`, path-resilient loading.
+4. `gemini-chat-agent-v2` (v2.0): Synced with updated `NutriAgent_Proposal.docx` (Never-Relax Gate, TFDA-11, CKD, IoT plausibility check, 900 kcal cap, numerical consistency check), replaced PyTorch DQN with Google Gemini API, upgraded to ChatGPT-style UI, exported workspace skills in `.agents/skills/`.
+5. `v2.1-live-lbs-wearable-hub` (v2.1 Current):
+   - **Hidden `.env` Auto-Connect & Render Deployment**: Server-side `load_local_env()`, `AQ.`/`AIza` key support via `x-goog-api-key`, default `gemini-3.5-flash-lite` + multi-model fallback, `render.yaml`, `Procfile`, `/healthz`, `scripts/deploy_check.py`.
+   - **User-Input Health Form & Clean UI**: Removed preset profile dropdown & online preference weights panel from UI; users input their own anthropometric & checkup values with live red-flag rule badges.
+   - **GPS + Distance/Transport + Live Taiwan LBS**: Auto browser GPS, user-selectable radius (`0.5–10 km`) and transport mode (`walking`/`ubike`/`scooter`/`driving`), fixed LBS recursion bug, added OpenStreetMap Overpass real-time Taiwan store discovery + 3 zero-allergen low-carb convenience store meals.
+   - **6-Platform Wearable IoT Hub**: Unified OAuth 2.0 / Bearer APIs (`google_fit`, `fitbit`, `strava`, `oura`) + on-device webhook `POST /api/wearable/push` (`apple_health`, `health_connect`) with automatic activity level classification (`13/13` unit tests passing).
 
 ### File Responsibilities
 ```
@@ -130,13 +129,16 @@ The next AI Agent picking up this project can immediately implement any of the f
 ## 5. Verification Commands for AI Agents
 
 ```bash
-# 1. Run full unit test suite (9/9 tests must pass)
+# 1. Run full unit test suite (13/13 tests must pass)
 python -m unittest tests/test_agent.py
 
-# 2. Run automated KPI benchmark (Outputs JSON between [AGENT_JSON_OUTPUT_START/END])
+# 2. Run 4-stage pre-flight deployment & secret leak inspection
+python scripts/deploy_check.py
+
+# 3. Run automated KPI benchmark (Outputs JSON between [AGENT_JSON_OUTPUT_START/END])
 python benchmark.py
 
-# 3. Run end-to-end multi-turn conversational CLI demo
+# 4. Run end-to-end multi-turn conversational CLI demo
 python demo_run.py
 
 # 4. Verify Flask ChatGPT UI & /api/chat endpoint headless

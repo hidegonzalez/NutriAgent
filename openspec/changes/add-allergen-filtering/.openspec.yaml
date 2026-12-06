@@ -1,6 +1,6 @@
 change_id: "add-allergen-filtering"
 title: "新增過敏食物輸入與嚴格過濾功能 (Food Allergen Input & Hard Constraint Filtering)"
-status: "in-progress"
+status: "completed"
 created_at: "2026-11-03"
 author: "Student Developer"
 scope:

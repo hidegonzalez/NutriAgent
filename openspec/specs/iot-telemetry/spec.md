@@ -1,33 +1,28 @@
-# Capability: IoT Telemetry & Dynamic Metabolic Energy Pipeline
+# Capability: Multi-Platform Wearable IoT Telemetry & Dynamic Metabolic Pipeline
 Capability Path: `openspec/specs/iot-telemetry/spec.md`
 
 ## Overview
-Connects to Google Fit REST API (or high-fidelity sensor simulators) to stream user activity metrics and calculate dynamic TDEE and meal-specific caloric budgets.
+Unifies 6 mainstream wearable & health ecosystems (Google Fit, Fitbit, Strava, Oura Ring via OAuth 2.0 / Bearer APIs; Apple Health & Android Health Connect via on-device webhook `/api/wearable/push`), filters sensor artifacts via cross-sensor plausibility checks, automatically classifies activity tiers, and computes damped dynamic TDEE with a 900 kcal single-meal cap.
 
 ---
 
-### Requirement: Dynamic TDEE Calculation
-The system SHALL compute Basal Metabolic Rate (BMR) and add active energy expenditure scaled by a safety damping factor.
+### Requirement: Multi-Platform Wearable Ingestion & Auto Activity Classification
+The system SHALL support Google Fit, Fitbit, Strava, Oura Ring, Apple Health, and Android Health Connect and SHALL automatically classify activity level (`sedentary`, `moderate`, `high_active`) from live steps, active calories, and heart rate.
 
-#### Scenario: Real-time active calorie damping
-- **GIVEN** user anthropometric attributes (weight, height, age, gender) and Google Fit active calories $C_{\text{act}}$
-- **WHEN** the metabolic budget calculator executes
-- **THEN** the system SHALL calculate BMR via the Mifflin-St Jeor equation
-- **AND** the system SHALL compute $\text{Dynamic TDEE} = \text{BMR} + (0.65 \times C_{\text{act}})$
-- **AND** the damping factor of $0.65$ SHALL be applied to avoid smartwatch calorie overcompensation
-
-#### Scenario: Sedentary vs High Activity Budget Scaling
-- **GIVEN** two identical user profiles, one with sedentary telemetry (1,850 steps) and one with high athletic telemetry (14,200 steps)
-- **WHEN** the meal budget is allocated
-- **THEN** the high activity meal budget SHALL be strictly greater than the sedentary meal budget
+#### Scenario: Automatic Classification & Cross-Sensor Plausibility Check
+- **GIVEN** wearable telemetry ingested from any supported provider
+- **WHEN** `plausibility_check()` and `classify_activity_level()` execute
+- **THEN** vehicle vibration artifacts (`steps > 10000` with resting `heart_rate <= 70 bpm`) SHALL be flagged (`plausibility_passed == False`, `low_confidence == True`) and corrected downward
+- **AND** valid telemetry with `steps >= 10000` or `active_kcal >= 500` or `heart_rate >= 105` SHALL be classified as `"high_active"`
 
 ---
 
-### Requirement: Macronutrient Goal Partitioning
-The system SHALL partition target calories into carbohydrate, protein, and fat allocations according to clinical guidelines.
+### Requirement: Dynamic TDEE Calculation & Single-Meal Physiological Cap
+The system SHALL compute Mifflin-St Jeor BMR, add active energy scaled by damping factor `0.65`, and cap single-meal target calories at `900.0 kcal`.
 
-#### Scenario: Athletic profile protein boosting
-- **GIVEN** a user with the athletic hyperactive condition
-- **WHEN** macronutrients are calculated
-- **THEN** protein ratio SHALL be at least $30\%$ of total caloric budget
-- **AND** target protein SHALL be at least $30.0\,\text{g}$ per meal
+#### Scenario: Real-time active calorie damping and cap
+- **GIVEN** user anthropometric attributes and active calories $C_{\text{act}}$
+- **WHEN** `calculate_dynamic_budget()` executes
+- **THEN** $\text{Dynamic TDEE} = \text{BMR} + (0.65 \times C_{\text{act}})$
+- **AND** single-meal budget SHALL satisfy $\text{Budget}_{\text{meal}} \le 900.0\,\text{kcal}$
+- **AND** when wearable data is unlinked or times out, `static_estimate()` SHALL execute with `low_confidence == True`
