@@ -1,0 +1,190 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{url}
+\usepackage{hyperref}
+
+\begin{document}
+
+\title{NutriAgent: A Deterministic-Guarded Conversational Dietary Decision Agent Integrating Wearable IoT Telemetry, Multimodal Report OCR, and Live Spatial LBS}
+
+\author{
+\IEEEauthorblockN{Author Name(s) Placeholder}
+\IEEEauthorblockA{\textit{Department of Computer Science / IoT Applications and Data Analysis} \\
+\textit{University Name Placeholder}\\
+Taiwan \\
+email@university.edu.tw}
+}
+
+\maketitle
+
+\begin{abstract}
+Frequent dining out among working adults in Taiwan coincides with rising rates of hypertension, pre-diabetes, hyperuricemia, and metabolic syndrome, creating a daily conflict between immediate meal availability and clinical dietary restrictions. Existing food-logging applications provide retrospective tracking rather than point-of-decision guidance; ungrounded large language models (LLMs) suffer from nutritional hallucination and high variance; and health-aware food recommender systems typically treat clinical health as a soft objective tradable against flavor preferences. To address these gaps, this paper presents \textbf{NutriAgent}, a production-deployed Domain AI Agent that unifies wearable Internet of Things (IoT) telemetry, multimodal health-report and wearable-screenshot optical character recognition (OCR), real-time Location-Based Services (LBS), deterministic Medical Nutrition Therapy (MNT) hard-constraint gating, and Google Gemini conversational reasoning. NutriAgent computes damped dynamic energy budgets ($\alpha = 0.65$, 900~kcal single-meal cap) with cross-sensor plausibility filtering, retrieves category-matched real restaurants via parallel Google Maps Places API (New) text search with direct single-store navigation links, and enforces a never-relax clinical and Taiwan FDA (TFDA) 11-category allergen gate prior to contextual ranking and numerically grounded dialogue generation. Across 45 cohort--activity evaluations on a 23-item Taiwan dining catalog, NutriAgent achieves \textbf{0.00\%} Clinical Violation Rate (CVR) and \textbf{0.00\%} Allergen Violation Rate (AVR)---eliminating the 13.33\%--33.33\% violation rates observed in nearest-distance, static-calorie, and gate-ablated baselines---while maintaining a Caloric Mean Absolute Error (MAE) of \textbf{99.10~kcal} and \textbf{0.47~ms} local decision latency. Live cloud deployment further verifies 11/11 biomarker extraction accuracy on health checkup OCR and 100\% step/calorie parsing on real Google Fit and Mi Fitness screenshots.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Domain AI Agent, Wearable IoT, Medical Nutrition Therapy, Deterministic Safety Guardrails, Multimodal Vision OCR, Location-Based Services, Contextual Bandit, Large Language Models.
+\end{IEEEkeywords}
+
+\section{Introduction}
+Dining out has become the default dietary pattern for urban adults in Taiwan. A 2025 nationwide survey of 1,000 working adults aged 22--65 reported that nearly 70\% dine out regularly and over 40\% eat out every day \cite{ref18}. Concurrently, Taiwan's Health Promotion Administration indicates that roughly 3 in 10 adults aged 20 and above meet criteria for metabolic syndrome \cite{ref17}, mirroring the World Health Organization's 2025 estimate of 1.4 billion adults living with hypertension worldwide, of whom only slightly over one-fifth achieve adequate control \cite{ref15}. Every mealtime, individuals with abnormal health checkup biomarkers face a high-stakes decision between what is physically accessible nearby and what is clinically permissible.
+
+Current digital health tools leave three critical gaps:
+\begin{enumerate}
+    \item \textbf{Retrospective vs.\ Real-Time Decision Support:} Conventional calorie-tracking apps record intake only after consumption and fail to guide store-front meal selection.
+    \item \textbf{Nutritional Hallucination and Soft-Objective Trade-offs:} Empirical evaluations of commercial chatbots on Taiwanese convenience-store meals revealed systematic sodium underestimation and 20--70\% response variance \cite{ref5}. Meanwhile, academic multi-objective food recommenders such as MOPI-HFRS \cite{ref1} and MORL-A2C \cite{ref2} model healthiness as a soft reward term that can be traded off against flavor, risking clinically unsafe recommendations.
+    \item \textbf{Noisy Wearable Telemetry and Friction in User Input:} Wrist-worn trackers exhibit over 30\% energy expenditure error \cite{ref10,ref11} and false step inflation during vehicle travel. Furthermore, requiring non-technical users to manually transcribe 10+ checkup biomarkers or configure cloud OAuth tokens creates severe adoption friction.
+\end{enumerate}
+
+To bridge these gaps, we design, implement, and deploy \textbf{NutriAgent} (live demo: \url{https://nutriagent-us.onrender.com}; open-source repository: \url{https://github.com/hidegonzalez/NutriAgent}). The main contributions of this work are fourfold:
+\begin{itemize}
+    \item \textbf{Deterministic Never-Relax Clinical \& TFDA-11 Hard Gate:} A pre-ranking safety boundary enforcing 2025 AHA/ACC hypertension \cite{ref12}, ADA 2026 pre-diabetes \cite{ref13}, 2020 ACR gout \cite{ref14}, LDL-C, KDIGO CKD, and TFDA 11-category allergen \cite{ref16} rules with guaranteed zero clinical and allergen violations ($\text{CVR} = 0\%$, $\text{AVR} = 0\%$), returning actionable ordering tips instead of relaxing rules when no compliant meal exists.
+    \item \textbf{Plausibility-Checked Wearable IoT \& Multimodal Vision OCR:} A unified ingestion layer combining 6 wearable platforms, cross-sensor vehicle-vibration artifact filtering, damped dynamic TDEE calculation ($\alpha = 0.65$, 900~kcal cap), and zero-friction Gemini Vision OCR for both smartwatch screenshots (Google Fit, Mi Fitness, Apple Health) and paper/digital health checkup reports with physiological bounds sanitization.
+    \item \textbf{Category-Matched Live Spatial LBS with Direct Store Navigation:} Parallel Google Maps Places API (New) text searches with 30-minute spatial caching, strict store-type blacklisting (rejecting mismatched meat-bun or soy-milk shops), negation-aware natural-language filtering (e.g., ``no convenience stores''), and one-tap single-store \texttt{googleMapsUri} navigation.
+    \item \textbf{Numerically Grounded Conversational Agent \& Empirical Validation:} Strict post-generation verification ($\text{numbers\_in}(E) == \text{db\_values}(R)$), online contextual bandit preference updates, and reproducible baseline/ablation benchmarks demonstrating zero safety violations with sub-millisecond decision latency.
+\end{itemize}
+
+\section{Related Work}
+\subsection{Health-Aware Food Recommendation}
+Recent health-aware food recommendation systems integrate multi-objective optimization or knowledge graphs with LLM explanations, such as MOPI-HFRS \cite{ref1}, its reinforcement-learning reranker MORL-A2C \cite{ref2}, and knowledge-enhanced recipe recommendation KERL \cite{ref3}. While effective for offline recipe discovery, these frameworks treat health compliance as a soft scalar objective rather than an inviolable hard constraint, and they do not incorporate real-time wearable energy expenditure or physical GPS store availability.
+
+\subsection{LLMs in Nutrition and Safe Decision Making}
+Benchmarks such as NutriBench \cite{ref4}, systematic multimodal evaluations \cite{ref9}, and Taiwanese ready-to-eat meal-box audits \cite{ref5} show that unconstrained LLMs frequently hallucinate macronutrient and sodium values. Causal-graph LLM reasoning \cite{ref7} and offline guarded safe reinforcement learning \cite{ref8} highlight the necessity of decoupling deterministic safety shields from neural or LLM scoring. NutriAgent operationalizes this paradigm in real-time dining by placing a deterministic MNT/allergen gate strictly ahead of Gemini contextual scoring and enforcing exact database numerical grounding.
+
+\subsection{Wearable IoT and Adaptive mHealth Interventions}
+Wrist-worn activity trackers suffer from substantial energy expenditure variance \cite{ref10,ref11} and platform migration constraints such as Google Fit's transition to Health Connect \cite{ref19}. Contextual bandit algorithms have shown strong personalization performance in mobile health interventions \cite{ref6,ref24,ref25}. NutriAgent adapts lightweight online contextual preference weights while damping wearable active calories ($\alpha = 0.65$) and filtering implausible step-to-heart-rate spikes.
+
+\section{System Architecture and Methodology}
+\subsection{Eight-Stage Orchestration Pipeline}
+NutriAgent coordinates an eight-stage pipeline within a centralized orchestrator (\texttt{src/agent.py}): (1) natural-language intent and negation parsing; (2) wearable IoT ingestion and cross-sensor plausibility verification; (3) damped dynamic TDEE and single-meal macro budgeting; (4) live spatial LBS retrieval with transport-mode ETA estimation; (5) deterministic MNT and TFDA-11 allergen hard pruning; (6) user category exclusion and multi-objective contextual ranking with Top-3 diversity; (7) numerically grounded explanation synthesis and consistency assertion; and (8) conversational delivery with one-tap Google Maps navigation and online bandit feedback.
+
+\subsection{Wearable IoT Plausibility Check and Dynamic TDEE}
+Resting energy expenditure (BMR) is computed via the Mifflin--St Jeor equation \cite{ref22}:
+\begin{equation}
+\text{BMR} = 10W + 6.25H - 5A + s, \quad s = \begin{cases} +5 & \text{male} \\ -161 & \text{female} \end{cases}
+\end{equation}
+where $W$, $H$, and $A$ denote weight (kg), height (cm), and age (years). Before adding wearable active energy $E_{\text{active}}$, a cross-sensor plausibility filter detects vehicle-vibration artifacts: if $\text{steps} > 10{,}000$ while average heart rate $\text{HR}_{\text{avg}} < 75$~bpm, the telemetry is flagged as low-confidence and conservatively downscaled. Dynamic TDEE and meal budget $B_t$ apply an error-damping coefficient $\alpha = 0.65$ and a physiological single-meal ceiling of 900~kcal:
+\begin{equation}
+\text{TDEE}_{\text{dyn}} = \text{BMR} + 0.65 \cdot E_{\text{active}}, \quad B_t = \min\left(\text{TDEE}_{\text{dyn}} \cdot r_t,\; 900\right)
+\end{equation}
+where $r_t \in \{0.25, 0.35, 0.35\}$ corresponds to breakfast, lunch, and dinner. To eliminate OAuth setup friction, NutriAgent supports both 6-platform wearable APIs/webhooks and Gemini Vision screenshot OCR (\texttt{POST /api/wearable/screenshot}), automatically converting Google Fit total daily calories ($>1{,}200$~kcal) into step-estimated active calories ($0.045 \times \text{steps}$) to prevent BMR double-counting.
+
+\subsection{Multimodal Health Checkup Report OCR (v2.6)}
+Users can photograph paper checkup reports or upload digital health records via \texttt{POST /api/health/ocr}. Client-side Canvas downscaling (1,400~px JPEG) preserves legibility of printed tabular values while keeping payloads lightweight. Gemini Vision (\texttt{gemini-3.5-flash-lite} with multi-model fallback) extracts gender, age, height, weight, systolic/diastolic blood pressure (including combined \texttt{SBP/DBP} strings), fasting glucose, uric acid, LDL-C, eGFR, and declared allergens. A deterministic sanitizer enforces physiological bounds (e.g., $\text{SBP} \in [70, 240]$, $\text{UA} \in [1.0, 20.0]$, $\text{eGFR} \in [5, 160]$) and normalizes Chinese/English allergen aliases into the 12 standardized TFDA keys before auto-populating the UI and activating red-flag badges.
+
+\subsection{Deterministic Clinical and TFDA-11 Allergen Hard Gate}
+Every candidate meal $m \in C$ is evaluated against clinical rules prior to ranking:
+\begin{itemize}
+    \item \textbf{Hypertension (2025 AHA/ACC \cite{ref12}):} $\text{SBP} \ge 130$ or $\text{DBP} \ge 85$~mmHg $\Rightarrow$ reject $\text{sodium} > 700$~mg or deep-fried dishes.
+    \item \textbf{Pre-Diabetes (ADA 2026 \cite{ref13}):} $\text{Fasting Glucose} \ge 100$~mg/dL $\Rightarrow$ reject High-GI dishes or added sugar $> 5.0$~g.
+    \item \textbf{Hyperuricemia/Gout (2020 ACR \cite{ref14}):} $\text{Uric Acid} \ge 7.0$~mg/dL $\Rightarrow$ reject High-purine dishes.
+    \item \textbf{Hyperlipidemia:} $\text{LDL-C} \ge 130$~mg/dL $\Rightarrow$ reject saturated fat $> 5.0$~g or deep-fried dishes.
+    \item \textbf{CKD Stage 3+:} $\text{eGFR} < 60$~mL/min $\Rightarrow$ reject high-potassium or high-phosphorus items.
+    \item \textbf{TFDA-11 Allergens \cite{ref16}:} Zero-tolerance alias isolation across seafood, crustaceans, fish, peanuts, tree nuts, gluten, dairy, eggs, soy, sesame, mango, and sulfites.
+\end{itemize}
+\textbf{Never-Relax Invariant:} If the safe candidate pool $S = \emptyset$, NutriAgent strictly refuses to relax clinical or allergen constraints, returning \texttt{status = "no\_compliant\_meal"} accompanied by tailored ordering modification tips.
+
+\subsection{Live Spatial LBS and Store Diversity}
+For coordinates outside the local curated catalog, \texttt{SpatialLBSEngine} executes four parallel Google Maps Places API (New) \texttt{places:searchText} queries (\emph{health boxes/sous-vide}, \emph{shabu-shabu hotpot}, \emph{Vietnamese pho}, and \emph{poke/salad}) biased to user GPS and radius, using a Pro-tier \texttt{X-Goog-FieldMask} and a 30-minute spatial grid cache. A strict store blacklist rejects mismatched shops (e.g., meat-bun shops, traditional soy-milk stalls, fried-chicken chains, bubble-tea shops) before binding verified nutrition templates to real store names, exact Haversine distances, transport-mode ETAs (walking, YouBike, scooter, driving), and direct \texttt{googleMapsUri} links. If no API key is configured or daily sandbox quota pauses, the engine degrades gracefully to OpenStreetMap Overpass and Google Maps area search.
+
+\subsection{Contextual Ranking, Negation Filtering, and Grounded Dialogue}
+Natural-language intent parsing detects both positive cravings and negative store exclusions (e.g., ``no convenience stores'' / ``\emph{不要超商}''), persisting exclusions across multi-worker Flask cookie sessions and preventing substring false positives. Safe candidates are scored via:
+\begin{equation}
+\text{Score}(m) = 0.50\,Q(s_t, a_m) + 0.35\,\text{Fit}(m, B_t) - 0.15\min\!\left(1, \frac{d_m}{1.5}\right)
+\end{equation}
+where $Q(s_t, a_m)$ combines interpretable preference weights $\mathbf{w} = [w_{\text{light}}, w_{\text{savory}}, w_{\text{protein}}]$ with optional Gemini semantic reranking, and $\text{Fit}(m, B_t) = 1 - (0.6\,e_{\text{cal}} + 0.4\,e_{\text{prot}})$. A diversity selector caps convenience-store entries to at most one item in default Top-3 selections. User feedback (\texttt{accept}, \texttt{too\_oily}, \texttt{skip}) updates $\mathbf{w}$ online; accepting a meal immediately opens Google Maps without re-triggering redundant recommendations. Every explanation passes a strict numerical consistency check ($\text{numbers\_in}(E) == \text{db\_values}(R)$).
+
+\section{Implementation and Experimental Evaluation}
+\subsection{Production Deployment and Software Engineering}
+NutriAgent is implemented in Python/Flask with a mobile-first responsive UI (\texttt{100dvh}, slide-out settings drawer) and deployed live on Render (US Oregon region, resolving Gemini API regional restrictions) at \url{https://nutriagent-us.onrender.com}. Development followed Spec-Driven Development via OpenSpec (v1.0 through v2.6.0), verified by 19 automated unit tests and a 4-stage pre-flight deployment check (\texttt{scripts/deploy\_check.py}) ensuring zero credential leakage.
+
+\subsection{Baseline and Ablation Evaluation}
+Using \texttt{experiments.py}, we evaluated four methods across 5 clinical cohorts (Hypertension, Pre-Diabetes, Gout, Fitness Athlete, Healthy Control) $\times$ 3 wearable IoT regimes (Sedentary/Breakfast, Moderate/Lunch, High-Active/Dinner) on the 23-item Taiwan dining catalog ($N = 45$ meal recommendations per method):
+\begin{itemize}
+    \item \textbf{B1 (Nearest-Distance):} Selects Top-3 closest meals by Haversine distance.
+    \item \textbf{B2 (Static Calorie Rule):} Selects Top-3 meals closest to a fixed 600~kcal target without wearable TDEE or clinical gating.
+    \item \textbf{B3 (Ablation -- No Gate):} Retains NutriAgent's damped dynamic TDEE and contextual ranker but removes the deterministic clinical and allergen hard gate.
+    \item \textbf{NutriAgent (v2.6 Full System):} Complete 8-stage architecture with deterministic never-relax gate and store diversity.
+\end{itemize}
+
+\begin{table}[t]
+\caption{Baseline and Ablation Comparison Across 5 Clinical Cohorts $\times$ 3 IoT Regimes ($N = 45$)}
+\label{tab:ablation}
+\centering
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Method} & \textbf{CVR (\%)} & \textbf{AVR (\%)} & \textbf{Cal.\ MAE} & \textbf{Latency} \\
+ & \textbf{(Target 0)} & \textbf{(Target 0)} & \textbf{(kcal)} & \textbf{(ms)} \\
+\midrule
+B1 (Nearest-Distance) & 13.33 & 13.33 & 225.74 & 0.01 \\
+B2 (Static 600 kcal) & 33.33 & 26.67 & 140.87 & $<$0.01 \\
+B3 (Ablation: No Gate) & 13.33 & 13.33 & \textbf{91.80} & 0.26 \\
+\textbf{NutriAgent (v2.6)} & \textbf{0.00} & \textbf{0.00} & 99.10 & 0.47 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+As shown in Table~\ref{tab:ablation}, B1 incurs 13.33\% CVR/AVR and poor caloric alignment (225.74~kcal MAE). Notably, B2's static 600~kcal heuristic worsens clinical safety (33.33\% CVR, 26.67\% AVR) by selecting high-sodium, high-purine, or peanut-containing dishes whose calories happen to be near 600~kcal. Removing the deterministic gate (B3) yields a slightly lower MAE (91.80~kcal) but still exposes users to 13.33\% clinical and 13.33\% allergen violations. NutriAgent eliminates all clinical and allergen violations (\textbf{0.00\% CVR, 0.00\% AVR}) at a minimal +7.30~kcal MAE trade-off (\textbf{99.10~kcal}, well below the 180~kcal target) and \textbf{0.47~ms} mean local latency. Online adaptation sensitivity over 5 consecutive ``too oily'' feedback steps shifts $w_{\text{savory}}$ by $\Delta = 0.40$.
+
+\subsection{Live Production Verification (Multimodal OCR \& LBS)}
+Table~\ref{tab:live} summarizes end-to-end production tests executed directly against \url{https://nutriagent-us.onrender.com}. Both real mobile screenshots (Google Fit and Mi Fitness) were parsed with 100\% step accuracy and automatic BMR de-duplication for Google Fit. Health checkup OCR accurately extracted all 11/11 synthetic Taiwanese report fields (including combined blood pressure and allergens). Live LBS queries in Zhubei, Hsinchu with ``no convenience stores'' returned 0 convenience stores, 0 blacklisted shops, and 3 category-matched local restaurants with direct \texttt{googleMapsUri} store links.
+
+\begin{table}[t]
+\caption{Live Cloud Production Verification Results (\texttt{nutriagent-us.onrender.com})}
+\label{tab:live}
+\centering
+\begin{tabular}{p{2.7cm}p{4.9cm}}
+\toprule
+\textbf{Subsystem Tested} & \textbf{Live Production Verification Outcome} \\
+\midrule
+Wearable OCR (Google Fit) & HTTP 200: 14,489 steps, 652.0~kcal active (converted from 1,785 total kcal), \texttt{high\_active} \\
+Wearable OCR (Mi Fitness) & HTTP 200: 10,847 steps, 613.0~kcal active, \texttt{high\_active} \\
+Health Report OCR & HTTP 200: 11/11 fields (BP 138/88, AC 108, UA 7.5, LDL 142, eGFR 89, peanuts/seafood) \\
+Live LBS (Zhubei, No Conv.) & 3/3 real matched restaurants (shabu, health box, poke) with direct \texttt{maps.google.com/?cid=...} \\
+Unit \& Security CI & 19/19 unit tests passing; 0 API keys in HTML/Git \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Limitations and Ethical Considerations}
+NutriAgent is an everyday dining decision aid and does not replace licensed physicians or registered dietitians; this disclaimer is displayed persistently in the UI. Achieving 0.00\% CVR relies on the accuracy of underlying nutritional databases, while packaged food labels carry statutory tolerance margins. The 0.65 wearable damping factor is a conservative population prior rather than an individually calibrated parameter. Uploaded checkup and wearable images are processed ephemerally in memory for OCR extraction without third-party persistence.
+
+\section{Conclusion and Future Work}
+This paper presented NutriAgent, a real-time conversational dietary decision agent that combines deterministic clinical and TFDA-11 allergen hard gating with plausibility-checked wearable IoT telemetry, multimodal health-report and wearable-screenshot OCR, and category-matched Google Places single-store navigation. Experimental evaluations confirm 0.00\% clinical and allergen violation rates, 99.10~kcal caloric MAE, and sub-millisecond decision latency, backed by a live mobile-first cloud deployment. Future work will expand the curated Taiwan dining catalog to 200+ menu items across 50 synthetic clinical profiles, incorporate persistent per-user SQLite preference memory, and conduct a longitudinal human-subject evaluation measuring real-world acceptance rate and System Usability Scale (SUS) scores.
+
+\begin{thebibliography}{25}
+\bibitem{ref1} Z. Zhang et al., ``MOPI-HFRS: A multi-objective personalized health-aware food recommendation system with LLM-enhanced interpretation,'' in \textit{Proc. 31st ACM SIGKDD Conf. Knowl. Discov. Data Min. (KDD '25)}, 2025, pp. 2860--2871.
+\bibitem{ref2} A. Vasantlal, J. Zolla, and C. Zhang, ``MORL-A2C: Multi-objective reinforcement learning reranker for optimizing healthiness in MOPI-HFRS,'' \textit{arXiv:2606.23603}, 2026.
+\bibitem{ref3} F. Mohbat and M. J. Zaki, ``KERL: Knowledge-enhanced personalized recipe recommendation using large language models,'' in \textit{Proc. ACL}, 2025.
+\bibitem{ref4} M. P. Dhaliwal et al., ``NutriBench: A dataset for evaluating large language models on nutrition estimation from meal descriptions,'' in \textit{Proc. ICLR}, 2025.
+\bibitem{ref5} C.-F. Hsuan et al., ``Comparison of accuracy in the evaluation of nutritional labels on commercial ready-to-eat meal boxes between professional nutritionists and chatbots,'' \textit{Nutrients}, vol. 17, no. 19, p. 3044, 2025.
+\bibitem{ref6} A. A. Lee et al., ``A personalized exercise assistant using reinforcement learning (PEARL): Results from a four-arm randomized-controlled trial,'' \textit{arXiv:2508.10060}, 2025.
+\bibitem{ref7} Z. Yang and A. Rahmani, ``Personalized causal graph reasoning for LLMs: An implementation for dietary recommendations,'' \textit{arXiv:2503.00134}, 2025.
+\bibitem{ref8} R. Yan et al., ``Offline guarded safe reinforcement learning for medical treatment optimization strategies,'' in \textit{Proc. NeurIPS}, 2025.
+\bibitem{ref9} G. M. Bhatambarekar, ``Conversational multimodal LLMs for food nutritional information retrieval: A systematic evaluation,'' M.S. thesis, Virginia Tech, 2025.
+\bibitem{ref10} F. Germini et al., ``Accuracy and acceptability of wrist-wearable activity-tracking devices: Systematic review of the literature,'' \textit{J. Med. Internet Res.}, vol. 24, no. 1, e30791, 2022.
+\bibitem{ref11} A. Shcherbina et al., ``Accuracy in wrist-worn, sensor-based measurements of heart rate and energy expenditure in a diverse cohort,'' \textit{J. Pers. Med.}, vol. 7, no. 2, p. 3, 2017.
+\bibitem{ref12} D. W. Jones et al., ``2025 AHA/ACC/AANP/AAPA/ABC/ACCP/ACPM/AGS/AMA/ASPC/NMA/PCNA/SGIM guideline for the prevention, detection, evaluation and management of high blood pressure in adults,'' \textit{Hypertension / JACC}, Aug. 2025.
+\bibitem{ref13} American Diabetes Association, ``Standards of Care in Diabetes---2026,'' \textit{Diabetes Care}, vol. 49, Suppl. 1, 2026.
+\bibitem{ref14} J. D. FitzGerald et al., ``2020 American College of Rheumatology guideline for the management of gout,'' \textit{Arthritis Rheumatol.}, vol. 72, no. 6, pp. 879--895, 2020.
+\bibitem{ref15} World Health Organization, \textit{Global Report on Hypertension 2025: High Stakes---Turning Evidence into Action}. Geneva: WHO, 2025.
+\bibitem{ref16} Ministry of Health and Welfare (Taiwan FDA), ``Regulations governing food allergen labeling (11 mandatory allergen categories),'' 2018.
+\bibitem{ref17} Health Promotion Administration, MOHW Taiwan, ``Nutrition and Health Survey in Taiwan (metabolic syndrome prevalence),'' 2024.
+\bibitem{ref18} Taiwan Nutrition Foundation et al., ``Survey on metabolic awareness and dining-out behavior among working adults ($N=1{,}000$),'' Nov. 2025.
+\bibitem{ref19} Android Developers, ``Google Fit migration FAQ,'' 2025. [Online]. Available: \url{https://developer.android.com/health-and-fitness/guides/health-connect/migrate/migration-faq}
+\bibitem{ref20} C. D. Gardner et al., ``Effect of low-fat vs low-carbohydrate diet on 12-month weight loss in overweight adults: The DIETFITS randomized clinical trial,'' \textit{JAMA}, vol. 319, no. 7, pp. 667--679, 2018.
+\bibitem{ref21} K. D. Hall et al., ``Quantification of the effect of energy imbalance on bodyweight,'' \textit{The Lancet}, vol. 378, no. 9793, pp. 826--837, 2011.
+\bibitem{ref22} M. D. Mifflin et al., ``A new predictive equation for resting energy expenditure in healthy individuals,'' \textit{Am. J. Clin. Nutr.}, vol. 51, no. 2, pp. 241--247, 1990.
+\bibitem{ref23} R. H. Thaler and C. R. Sunstein, \textit{Nudge: Improving Decisions About Health, Wealth, and Happiness}. Yale Univ. Press, 2008.
+\bibitem{ref24} H. Lei, A. Tewari, and S. A. Murphy, ``An actor-critic contextual bandit algorithm for personalized mobile health interventions,'' \textit{arXiv:1706.09090}, 2017.
+\bibitem{ref25} R. \v{S}vihrov\'a et al., ``Designing digital health interventions with causal inference and multi-armed bandits: A review,'' \textit{Front. Digit. Health}, 2025.
+\end{thebibliography}
+
+\end{document}
