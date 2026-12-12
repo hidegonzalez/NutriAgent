@@ -1,13 +1,13 @@
 # AGENTS.md - Developer & AI Agent Collaboration Directive
 
 > **Target Audience**: AI Coding Assistants (Antigravity, Cursor, Claude Code, Cline, GitHub Copilot, Windsurf) and Human Successors.  
-> **Repository Standard**: Spec-Driven Development via **OpenSpec (v1.0)** — Current Architecture Version: **v2.5 (Google Places Direct Single-Store Links + Mobile-First Vision OCR + Multi-Wearable Hub + Render US Oregon Live Deployment)**.  
+> **Repository Standard**: Spec-Driven Development via **OpenSpec (v1.0)** — Current Architecture Version: **v2.6 (Health Checkup Report Vision OCR + Google Places Direct Single-Store Links + Mobile-First Wearable OCR + Render US Oregon Live Deployment)**.  
 > **Live Production URL**: `https://nutriagent-us.onrender.com` (Repo: `https://github.com/hidegonzalez/NutriAgent`)  
 > **Core Mandate**: *Any AI agent modifying or optimizing this repository SHALL follow this protocol to ensure 100% reproducibility, zero clinical/allergen regression (`CVR = 0.0%`, `AVR = 0.0%`), numerical consistency (`numbers_in(E) == db_values(R)`), zero secret leaks (`scripts/deploy_check.py`), and clean handover.*
 
 ---
 
-## 1. System Identity & Architecture Map (v2.5 Current State)
+## 1. System Identity & Architecture Map (v2.6 Current State)
 
 * **System Name**: **NutriAgent** (Domain AI Agent for Real-Time Wearable IoT & Clinical Dietary Decision)
 * **Core Paradigm**: `AI Agent + Domain Knowledge + Data Analytics + Real-World Application`
@@ -26,7 +26,8 @@
    - **6-Platform Wearable IoT Hub**: Unified OAuth 2.0 / Bearer APIs (`google_fit`, `fitbit`, `strava`, `oura`) + on-device webhook `POST /api/wearable/push` (`apple_health`, `health_connect`) with automatic activity level classification.
 6. `v2.2-user-friendly-wearable-sync` & `v2.3-mobile-ux-and-vision-fix` (v2.2–v2.3): Gemini Vision screenshot OCR (Mi Fitness / Google Fit / Apple Health), 3-second manual step input, Mobile-First `100dvh` slide-out drawer UI, migrated Render deployment to US Oregon (`https://nutriagent-us.onrender.com`).
 7. `v2.4-maps-navigation-and-store-diversity` (v2.4): Expanded non-convenience dining catalog (23 items), real OSM restaurant mapping & Google Maps 1-tap navigation (`maps/dir` & `maps/search`), deterministic negative category exclusion (`不要超商`) persisted in multi-worker Flask cookie session, default convenience-store diversity cap (`<= 1`), and direct Google Maps jump on meal selection without redundant re-recommendation (`17/17` unit tests passing, MAE `99.1 kcal`).
-8. `v2.5-google-places-live-stores` (v2.5 Current): Integrated Google Maps Places API (New) parallel category Text Search (`places:searchText`) with 30-min spatial cache, Pro-tier `X-Goog-FieldMask`, direct single-store `googleMapsUri` links, and strict store blacklist rejecting mismatched shops (e.g., `肉包店`, `永和豆漿`, `炸雞`, `麥當勞`) (`18/18` unit tests passing, `CVR = 0.0%`, `AVR = 0.0%`).
+8. `v2.5-google-places-live-stores` (v2.5): Integrated Google Maps Places API (New) parallel category Text Search (`places:searchText`) with 30-min spatial cache, Pro-tier `X-Goog-FieldMask`, direct single-store `googleMapsUri` links, and strict store blacklist rejecting mismatched shops (e.g., `肉包店`, `永和豆漿`, `炸雞`, `麥當勞`) (`18/18` unit tests passing, `CVR = 0.0%`, `AVR = 0.0%`).
+9. `v2.6-health-report-ocr` (v2.6 Current): Added Gemini Multimodal Vision OCR for Taiwan health checkup reports & 健康存摺 screenshots (`POST /api/health/ocr`), physiological bounds sanitizer (`_sanitize_health_ocr_payload()`), client-side 1400px compression, and 1-tap auto-fill with live clinical red-flag badge updates (`19/19` unit tests passing).
 
 ### File Responsibilities
 ```

@@ -1,0 +1,6 @@
+schema: spec-driven
+version: 2.6.0
+change_id: v2.6-health-report-ocr
+status: completed
+created_at: "2026-12-12"
+summary: "Add Gemini Multimodal Vision OCR for Taiwan health checkup reports (健檢報告／健保快易通截圖) via POST /api/health/ocr to auto-populate anthropometric, clinical biomarker, and allergen fields with live red-flag badge updates."

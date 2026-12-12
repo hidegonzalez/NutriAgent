@@ -372,6 +372,56 @@ class TestNutriAgent(unittest.TestCase):
         self.assertIsNone(lbs._match_google_place_prefix({"name": "(郎)港式鮮肉包 - 竹北店", "cuisine": "restaurant"}))
         self.assertIsNone(lbs._match_google_place_prefix({"name": "永和豆漿", "cuisine": "breakfast_restaurant"}))
 
+    def test_19_health_report_ocr_parsing_and_endpoint(self):
+        """Verify health checkup OCR sanitizer clamps/parses biomarkers & allergens and /api/health/ocr works."""
+        sanitized = GeminiRecommender._sanitize_health_ocr_payload({
+            "gender": "男",
+            "age": "34 歲",
+            "height_cm": "173.5 cm",
+            "weight_kg": "74 kg",
+            "blood_pressure": "142/92 mmHg",
+            "fasting_glucose_mg_dl": "112 mg/dL",
+            "uric_acid_mg_dl": "7.6",
+            "ldl_c_mg_dl": "145",
+            "egfr_ml_min": ">88",
+            "allergens": ["花生", "海鮮", "牛奶"]
+        })
+        self.assertEqual(sanitized["gender"], "male")
+        self.assertEqual(sanitized["age"], 34)
+        self.assertEqual(sanitized["height_cm"], 173.5)
+        self.assertEqual(sanitized["weight_kg"], 74.0)
+        self.assertEqual(sanitized["blood_pressure_systolic"], 142)
+        self.assertEqual(sanitized["blood_pressure_diastolic"], 92)
+        self.assertEqual(sanitized["fasting_glucose_mg_dl"], 112.0)
+        self.assertEqual(sanitized["uric_acid_mg_dl"], 7.6)
+        self.assertEqual(sanitized["ldl_c_mg_dl"], 145.0)
+        self.assertEqual(sanitized["egfr_ml_min"], 88.0)
+        self.assertEqual(set(sanitized["allergens"]), {"peanuts", "seafood", "dairy"})
+
+        # Out-of-bounds garbage numbers must be dropped safely
+        bad = GeminiRecommender._sanitize_health_ocr_payload({
+            "blood_pressure_systolic": 9999,
+            "uric_acid_mg_dl": -5,
+            "age": 3
+        })
+        self.assertEqual(bad, {})
+
+        # Verify Flask /api/health/ocr endpoint validation & mocked extraction
+        from unittest.mock import patch
+        from app import app as flask_app, agent as app_agent
+
+        client = flask_app.test_client()
+        r_empty = client.post("/api/health/ocr", json={})
+        self.assertEqual(r_empty.status_code, 400)
+
+        with patch.object(app_agent.drl, "extract_health_report_from_image", return_value=(sanitized, None)):
+            r_ok = client.post("/api/health/ocr", json={"image_base64": "ZmFrZQ==", "mime_type": "image/jpeg"})
+            self.assertEqual(r_ok.status_code, 200)
+            payload = r_ok.get_json()
+            self.assertEqual(payload["status"], "success")
+            self.assertEqual(payload["extracted"]["blood_pressure_systolic"], 142)
+            self.assertGreaterEqual(payload["recognized_count"], 10)
+
 
 if __name__ == "__main__":
     unittest.main()

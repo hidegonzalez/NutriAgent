@@ -327,6 +327,201 @@ class GeminiRecommender(BaseRecommender):
                 continue
         return None, "無法從這張圖片讀到步數，請確認截圖有顯示步數數字，或直接在下方輸入步數。"
 
+    HEALTH_OCR_BOUNDS: Dict[str, Tuple[float, float, int]] = {
+        "age": (10.0, 110.0, 0),
+        "height_cm": (100.0, 230.0, 1),
+        "weight_kg": (30.0, 220.0, 1),
+        "blood_pressure_systolic": (70.0, 240.0, 0),
+        "blood_pressure_diastolic": (40.0, 150.0, 0),
+        "fasting_glucose_mg_dl": (50.0, 450.0, 1),
+        "uric_acid_mg_dl": (1.0, 20.0, 1),
+        "ldl_c_mg_dl": (30.0, 350.0, 1),
+        "egfr_ml_min": (5.0, 160.0, 1),
+    }
+
+    HEALTH_OCR_FIELD_LABELS: Dict[str, str] = {
+        "gender": "性別",
+        "age": "年齡",
+        "height_cm": "身高",
+        "weight_kg": "體重",
+        "blood_pressure_systolic": "收縮壓",
+        "blood_pressure_diastolic": "舒張壓",
+        "fasting_glucose_mg_dl": "空腹血糖",
+        "uric_acid_mg_dl": "血尿酸",
+        "ldl_c_mg_dl": "LDL 膽固醇",
+        "egfr_ml_min": "腎功能 eGFR",
+    }
+
+    @classmethod
+    def _sanitize_health_ocr_payload(cls, parsed: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        Deterministically sanitize and clamp OCR-extracted health checkup values
+        within physiological bounds so malformed OCR outputs never corrupt clinical gates.
+        """
+        out: Dict[str, Any] = {}
+
+        # 1. Gender normalization
+        raw_gender = str(parsed.get("gender") or "").strip().lower()
+        if raw_gender in ("male", "m", "男", "男性"):
+            out["gender"] = "male"
+        elif raw_gender in ("female", "f", "女", "女性"):
+            out["gender"] = "female"
+
+        # 2. Handle combined blood pressure string like "138/88 mmHg"
+        bp_raw = parsed.get("blood_pressure") or parsed.get("bp")
+        sbp_raw = parsed.get("blood_pressure_systolic", parsed.get("sbp"))
+        dbp_raw = parsed.get("blood_pressure_diastolic", parsed.get("dbp"))
+        for candidate_bp in (bp_raw, sbp_raw):
+            if isinstance(candidate_bp, str) and "/" in candidate_bp:
+                m_bp = re.search(r"(\d{2,3})\s*/\s*(\d{2,3})", candidate_bp)
+                if m_bp:
+                    if sbp_raw is None or isinstance(sbp_raw, str):
+                        sbp_raw = m_bp.group(1)
+                    if dbp_raw is None:
+                        dbp_raw = m_bp.group(2)
+
+        raw_map = {
+            "age": parsed.get("age"),
+            "height_cm": parsed.get("height_cm", parsed.get("height")),
+            "weight_kg": parsed.get("weight_kg", parsed.get("weight")),
+            "blood_pressure_systolic": sbp_raw,
+            "blood_pressure_diastolic": dbp_raw,
+            "fasting_glucose_mg_dl": parsed.get("fasting_glucose_mg_dl", parsed.get("fasting_glucose", parsed.get("glucose"))),
+            "uric_acid_mg_dl": parsed.get("uric_acid_mg_dl", parsed.get("uric_acid", parsed.get("ua"))),
+            "ldl_c_mg_dl": parsed.get("ldl_c_mg_dl", parsed.get("ldl_c", parsed.get("ldl"))),
+            "egfr_ml_min": parsed.get("egfr_ml_min", parsed.get("egfr")),
+        }
+
+        for field, (lo, hi, dec) in cls.HEALTH_OCR_BOUNDS.items():
+            num = cls._clean_numeric(raw_map.get(field))
+            if num is None or num < lo or num > hi:
+                continue
+            out[field] = int(round(num)) if dec == 0 else round(float(num), dec)
+
+        # 3. Allergen normalization to standard 12 TFDA keys
+        allergen_alias = {
+            "seafood": ["seafood", "海鮮"],
+            "crustacean": ["crustacean", "shellfish", "蝦", "蟹", "甲殼", "貝類"],
+            "fish": ["fish", "魚"],
+            "peanuts": ["peanuts", "peanut", "花生"],
+            "tree_nuts": ["tree_nuts", "nuts", "堅果", "核桃", "杏仁", "腰果"],
+            "gluten": ["gluten", "wheat", "麩質", "小麥", "麥"],
+            "dairy": ["dairy", "milk", "牛奶", "奶", "乳糖", "乳製品"],
+            "egg": ["egg", "eggs", "蛋", "雞蛋"],
+            "soy": ["soy", "soybean", "大豆", "黃豆"],
+            "sesame": ["sesame", "芝麻"],
+            "mango": ["mango", "芒果"],
+            "sulfites": ["sulfites", "sulfite", "亞硫酸鹽"],
+        }
+        raw_allergens = parsed.get("allergens") or []
+        if isinstance(raw_allergens, str):
+            raw_allergens = [x.strip() for x in re.split(r"[,、;；/\s]+", raw_allergens) if x.strip()]
+        norm_allergens: List[str] = []
+        if isinstance(raw_allergens, list):
+            for item in raw_allergens:
+                s = str(item).strip().lower()
+                for std_key, aliases in allergen_alias.items():
+                    if any(a in s for a in aliases) and std_key not in norm_allergens:
+                        norm_allergens.append(std_key)
+        if norm_allergens:
+            out["allergens"] = norm_allergens
+
+        return out
+
+    def extract_health_report_from_image(
+        self,
+        image_b64: str,
+        mime_type: str = "image/jpeg"
+    ) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+        """
+        Use Google Gemini Multimodal Vision API to extract anthropometric & clinical checkup
+        metrics from Taiwan hospital health checkup reports, lab sheets, or 健康存摺 screenshots.
+        """
+        if not self.is_gemini_configured:
+            return None, "目前無法使用健檢報告辨識，請先手動輸入數值。"
+        if not image_b64:
+            return None, "未收到圖片。"
+
+        prompt = (
+            "請仔細查看這張健康檢查報告、醫院檢驗單、體檢表或健保快易通「健康存摺」截圖，提取以下數值：\n"
+            "- gender：性別（男填 \"male\"、女填 \"female\"，沒有填 null）\n"
+            "- age：年齡（純數字，沒有填 null）\n"
+            "- height_cm：身高（公分 cm，沒有填 null）\n"
+            "- weight_kg：體重（公斤 kg，沒有填 null）\n"
+            "- blood_pressure_systolic：收縮壓 / 血壓分子（如 138/88 取 138，單位 mmHg）\n"
+            "- blood_pressure_diastolic：舒張壓 / 血壓分母（如 138/88 取 88，單位 mmHg）\n"
+            "- fasting_glucose_mg_dl：空腹血糖 / 飯前血糖 / Glucose AC / AC Sugar（單位 mg/dL）\n"
+            "- uric_acid_mg_dl：尿酸 / 血尿酸 / Uric Acid / UA（單位 mg/dL）\n"
+            "- ldl_c_mg_dl：低密度脂蛋白膽固醇 / LDL-C / LDL（單位 mg/dL）\n"
+            "- egfr_ml_min：腎絲球過濾率 / eGFR（純數字，若為 \">60\" 或 \">90\" 請取數字部分 60 或 90）\n"
+            "- allergens：若報告明確註明食物過敏原請列出陣列（否則填 []）\n\n"
+            "請只輸出一個純 JSON 物件（不要任何額外文字或說明），範例：\n"
+            '{"gender": "male", "age": 32, "height_cm": 173, "weight_kg": 72.5, '
+            '"blood_pressure_systolic": 136, "blood_pressure_diastolic": 86, '
+            '"fasting_glucose_mg_dl": 104, "uric_acid_mg_dl": 7.2, '
+            '"ldl_c_mg_dl": 135, "egfr_ml_min": 92, "allergens": []}\n'
+            "規則：畫面上找不到的欄位一律填 null，絕對不可自行猜測或捏造數值。"
+        )
+        payload: Dict[str, Any] = {
+            "contents": [
+                {
+                    "role": "user",
+                    "parts": [
+                        {"text": prompt},
+                        {"inlineData": {"mimeType": mime_type or "image/jpeg", "data": image_b64}}
+                    ]
+                }
+            ],
+            "generationConfig": {
+                "temperature": 0.1,
+                "maxOutputTokens": 450
+            }
+        }
+
+        candidate_models = [self.model_name] + [m for m in self.FALLBACK_MODELS if m != self.model_name]
+        body_bytes = json.dumps(payload).encode("utf-8")
+
+        for model_id in candidate_models:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_id}:generateContent"
+            headers = {"Content-Type": "application/json", "x-goog-api-key": self.api_key}
+            try:
+                req = urllib.request.Request(url, data=body_bytes, headers=headers, method="POST")
+                with urllib.request.urlopen(req, timeout=25) as resp:
+                    resp_data = json.loads(resp.read().decode("utf-8"))
+                candidates = resp_data.get("candidates", [])
+                if not candidates:
+                    continue
+                parts = candidates[0].get("content", {}).get("parts", [])
+                text_chunks = [p["text"] for p in parts if isinstance(p, dict) and "text" in p]
+                if not text_chunks:
+                    continue
+                raw_text = "\n".join(text_chunks).strip()
+                m_json = re.search(r"\{[\s\S]*\}", raw_text)
+                if not m_json:
+                    continue
+                parsed = json.loads(m_json.group(0))
+                if not isinstance(parsed, dict):
+                    continue
+
+                cleaned = self._sanitize_health_ocr_payload(parsed)
+                self.last_used_model = model_id
+                self.last_api_error = ""
+                if not cleaned:
+                    return None, "圖片中找不到可辨識的健檢數值（如血壓、血糖、尿酸、膽固醇、身高體重），請換一張較清楚的照片或直接手動輸入。"
+                return cleaned, None
+            except urllib.error.HTTPError as e:
+                err_snippet = ""
+                try:
+                    err_snippet = e.read().decode("utf-8", errors="ignore")[:160]
+                except Exception:
+                    pass
+                self.last_api_error = f"{model_id}: HTTP {e.code} {err_snippet}"
+                continue
+            except Exception as e:
+                self.last_api_error = f"{model_id}: {type(e).__name__}"
+                continue
+        return None, "無法辨識這張健檢圖片，請確認文字清晰後重試，或直接手動輸入數值。"
+
     def encode_state(self, user_profile: Dict[str, Any], budget: Dict[str, Any], hour: int = 12) -> np.ndarray:
         """
         Algorithm 1 Line 13: Encode current multimodal scenario into an 8-dimensional normalized state vector.

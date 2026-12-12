@@ -23,3 +23,13 @@ The system SHALL evaluate candidate meals against user clinical metrics and decl
 - **GIVEN** a scenario where zero candidates pass clinical and allergen rules
 - **WHEN** `run_recommendation()` executes
 - **THEN** the system SHALL NOT relax rules and SHALL return `status == "no_compliant_meal"`, `recommendations == []`, and actionable `order_tips`
+
+---
+
+### Requirement: Health Checkup Report Vision OCR Ingestion (v2.6)
+The system SHALL accept health checkup report photos or 健康存摺 screenshots via `POST /api/health/ocr`, extract structured anthropometric/clinical metrics and TFDA-11 allergens via Gemini Multimodal Vision, sanitize all numbers within physiological bounds, and auto-fill recognized fields in the UI to immediately trigger clinical red-flag badges.
+
+#### Scenario: Health Report Photo Auto-Fill
+- **GIVEN** a health checkup image showing `142/92 mmHg`, fasting glucose `112 mg/dL`, uric acid `7.6 mg/dL`, LDL `145 mg/dL`, eGFR `88`
+- **WHEN** `POST /api/health/ocr` processes the image
+- **THEN** `_sanitize_health_ocr_payload()` SHALL extract all valid biomarkers within physiological bounds, drop any out-of-range artifacts, and return HTTP `200` with `recognized_fields` for UI auto-fill

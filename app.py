@@ -683,6 +683,11 @@ HTML_TEMPLATE = r"""
                         <span>👤 基本資料與健檢數值</span>
                         <span id="liveBmiBadge" class="pill pill-info">BMI 22.5</span>
                     </div>
+                    <input type="file" id="healthReportInput" accept="image/*" style="display: none;" onchange="uploadHealthReportOCR(event)">
+                    <button class="btn-primary" style="margin-bottom: 8px;" onclick="document.getElementById('healthReportInput').click()">
+                        📄 上傳健檢報告／健康存摺截圖
+                    </button>
+                    <div id="healthOcrStatus" class="status-note" style="display: none;"></div>
                     <div class="form-row grid-2">
                         <div>
                             <label>稱呼</label>
@@ -1078,6 +1083,64 @@ HTML_TEMPLATE = r"""
                 };
                 reader.readAsDataURL(file);
             });
+        }
+
+        async function uploadHealthReportOCR(event) {
+            const file = event.target.files && event.target.files[0];
+            if (!file) return;
+            event.target.value = "";
+
+            const statusEl = document.getElementById("healthOcrStatus");
+            statusEl.style.display = "block";
+            statusEl.style.color = "#38bdf8";
+            statusEl.innerText = "⏳ 正在辨識健檢報告中的數值...";
+
+            try {
+                const { base64, mime } = await compressImageToBase64(file, 1400, 0.88);
+                const res = await fetch("/api/health/ocr", {
+                    method: "POST",
+                    headers: {"Content-Type": "application/json"},
+                    body: JSON.stringify({ image_base64: base64, mime_type: mime })
+                });
+                const data = await res.json();
+                if (res.ok && data.status === "success" && data.extracted) {
+                    const ex = data.extracted;
+                    const fieldMap = {
+                        gender: "inpGender",
+                        age: "inpAge",
+                        height_cm: "inpHeight",
+                        weight_kg: "inpWeight",
+                        blood_pressure_systolic: "inpSbp",
+                        blood_pressure_diastolic: "inpDbp",
+                        fasting_glucose_mg_dl: "inpGlucose",
+                        uric_acid_mg_dl: "inpUric",
+                        ldl_c_mg_dl: "inpLdl",
+                        egfr_ml_min: "inpEgfr"
+                    };
+                    Object.entries(fieldMap).forEach(([k, domId]) => {
+                        if (ex[k] !== undefined && ex[k] !== null) {
+                            const el = document.getElementById(domId);
+                            if (el) el.value = ex[k];
+                        }
+                    });
+                    if (Array.isArray(ex.allergens)) {
+                        ex.allergens.forEach(aKey => {
+                            const cb = document.getElementById("allg_" + aKey);
+                            if (cb) cb.checked = true;
+                        });
+                    }
+                    updateClinicalRuleBadges();
+                    const names = (data.recognized_fields || []).join("、");
+                    statusEl.style.color = "#6ee7b7";
+                    statusEl.innerText = `✅ 已自動帶入 ${data.recognized_count || 0} 項數值${names ? "（" + names + "）" : ""}，請確認無誤`;
+                } else {
+                    statusEl.style.color = "#fbbf24";
+                    statusEl.innerText = data.error || "讀不到健檢數值，請換一張較清楚的照片或直接填寫";
+                }
+            } catch (err) {
+                statusEl.style.color = "#f87171";
+                statusEl.innerText = "上傳失敗，請稍後再試或直接填寫數值";
+            }
         }
 
         async function uploadWearableScreenshot(event) {
@@ -1608,6 +1671,39 @@ def auth_wearable_callback(provider: str):
     except Exception:
         pass
     return redirect("/")
+
+
+@app.route("/api/health/ocr", methods=["POST"])
+def api_health_ocr():
+    """Gemini Vision OCR endpoint for Taiwan health checkup reports & 健康存摺 screenshots."""
+    try:
+        data = request.get_json() or {}
+        image_b64 = (data.get("image_base64") or "").strip()
+        mime_type = (data.get("mime_type") or "image/jpeg").strip()
+        if not image_b64:
+            return jsonify({"status": "error", "error": "未收到圖片。"}), 400
+
+        extracted, err = agent.drl.extract_health_report_from_image(image_b64, mime_type=mime_type)
+        if err or not extracted:
+            return jsonify({
+                "status": "error",
+                "error": err or "健檢報告辨識失敗",
+                "debug_error": agent.drl.last_api_error
+            }), 400
+
+        labels = agent.drl.HEALTH_OCR_FIELD_LABELS
+        recognized_fields = [labels[k] for k in extracted.keys() if k in labels]
+        if extracted.get("allergens"):
+            recognized_fields.append("過敏原")
+
+        return jsonify({
+            "status": "success",
+            "extracted": extracted,
+            "recognized_fields": recognized_fields,
+            "recognized_count": len(recognized_fields)
+        })
+    except Exception as exc:
+        return jsonify({"status": "error", "error": f"健檢圖片處理失敗：{exc}"}), 500
 
 
 @app.route("/api/wearable/screenshot", methods=["POST"])
