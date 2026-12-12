@@ -1,10 +1,12 @@
-# Proposal Document：NutriAgent
-## 結合穿戴式 IoT 與臨床營養規則之即時外食決策代理人
-### A Real-Time Dietary Decision Agent Integrating Wearable IoT Telemetry and Clinical Nutrition Rules
+# Proposal Document：NutriAgent (v2.6 正式實作與雲端部署版)
+## 結合穿戴式 IoT、多模態健檢 OCR、臨床營養硬規則與即時單店 LBS 之對談式外食決策代理人
+### A Deterministic-Guarded Conversational Dietary Decision Agent Integrating Wearable IoT Telemetry, Multimodal Report OCR, and Live Spatial LBS
 
 **課程**：物聯網應用與資料分析（IoT Applications and Data Analysis）  
 **專題類型**：Domain AI Agent：`AI Agent + Domain Knowledge + Data Analytics + Real-World Application`  
-**日期**：2026 年 11 月  
+**線上正式站點 (Live Demo)**：https://nutriagent-us.onrender.com  
+**GitHub 程式碼庫**：https://github.com/hidegonzalez/NutriAgent  
+**日期**：2026 年 12 月  
 
 ---
 
@@ -16,16 +18,16 @@
   現有工具各缺一角。飲食記錄 App 只能事後記帳，無法在使用者站在店門口時給建議。單純無接地的通用大型語言模型（LLM）雖能對話，但 2025 年一項以台灣 7-Eleven 即食便當為樣本的研究發現，五款聊天機器人普遍低估鈉含量，重複詢問的變異係數高達 20–70% [5]。學術界的健康感知推薦系統（如 KDD 2025 的 MOPI-HFRS [1] 與 MORL-A2C [2]）把「健康」當成可以和口味互相交換的軟性目標，且多為離線推薦，不考慮使用者當下的位置與活動量。穿戴裝置的活動熱量估算誤差普遍超過 30% [10]，若一比一拿來補償飲食反而有風險。  
   **Research Gap**：目前缺少一個能同時整合即時活動資料、健檢硬約束與實體可購餐點，並在保證安全的前提下做個人化排序與自然語言互動的外食決策 Agent。
 * **C. Cure — Proposed Solution**  
-  為了解決上述問題，本專題提出 **NutriAgent**：一個結合臨床營養規則、穿戴式 IoT 資料與 **Google Gemini API 對談式智慧代理人** 的外食推薦 Domain AI Agent。它先依健檢指標與過敏原強制排除不能吃的餐點，再結合個人化偏好與 Gemini 語義推理從步行可達的超商與便當店中挑出最適合的 Top-3，以類似 ChatGPT 的自然語言對話呈現推薦理由；使用者的對話回饋會即時改變下一次的排序。
+  為了解決上述問題，本專題提出並正式部署 **NutriAgent (v2.6)**：一個結合確定性臨床營養硬閘門、穿戴式 IoT 數據、**多模態健檢報告與運動截圖 OCR**、**Google Maps Places 即時單店檢索** 與 **Google Gemini API 對談式智慧代理人** 的外食決策 Domain AI Agent。它先依健檢指標與 TFDA 11 類過敏原強制排除禁忌餐點，再透過自然語言對話與否定過濾（如「不要超商」）從周邊真實餐廳中挑出最適合的 Top-3，點擊即可直接跳轉該店 Google 地圖導航。
 * **D. Development — Method**  
   NutriAgent 以 Planner 協調 8 階段管線：
-  1. **IoT Adapter** 取得步數與活動熱量（對接 Android Health Connect／Apple HealthKit，原型含活動模擬器與跨感測器合理性檢查 `plausibility_check`），以 Mifflin-St Jeor 公式 [22] 計算 BMR，加上乘以 0.65 阻尼係數的活動熱量得到動態 TDEE，並設單餐上限 900 kcal；
-  2. 以 **Haversine 距離** 檢索 1.2 km 內的餐點，不足 4 筆時自動擴大到 2.5 km；
-  3. **確定性臨床閘門** 依 2025 AHA/ACC 高血壓指引 [12]、ADA 2026 照護標準 [13]、2020 ACR 痛風指引 [14] 與 TFDA 11 類過敏原 [16] 排除禁忌餐點（當安全候選池為空時絕不放寬規則，改回報 `NO_COMPLIANT_MEAL` 與點餐調整建議）；
-  4. **Gemini API 語義與情境偏好排序引擎** 結合線上口味偏好權重（清淡、傳統便當、高蛋白）與營養契合度、距離加權成綜合分數；
-  5. 產生 **100% 引用資料庫數值** 的臨床理由（通過 `assert numbers_in(E) == db_values(R)` 一致性檢查），並透過 ChatGPT 風格對話介面支援多輪問答與「採納／太油／跳過」線上偏好更新。
-* **E. Experiments — Evaluation**  
-  實驗評估臨床禁忌違規率（CVR = 0%）、過敏原違規率（AVR = 0%）、熱量目標平均絕對誤差（MAE ≤ 180 kcal）、推論延遲與口味偏好收斂速度。
+  1. **6 平台穿戴中心＋運動截圖 OCR (`POST /api/wearable/screenshot`)** 取得步數與活動熱量（實測小米運動健康與 Google Fit，自動扣除 Google Fit 首頁總熱量內之基礎代謝）並執行跨感測器合理性檢查 `plausibility_check`，以 Mifflin-St Jeor 公式 [22] 計算 BMR，加上乘以 0.65 阻尼係數的活動熱量得到動態 TDEE，並設單餐上限 900 kcal；
+  2. **健檢報告／健康存摺 OCR (`POST /api/health/ocr`)** 與生理範圍消毒器，拍照上傳即可一鍵帶入 11 項健檢數值與過敏原；
+  3. **瀏覽器 GPS＋4 種交通方式＋Google Maps Places API (New) 平行分類文字搜尋**（30 分鐘快取＋嚴格店家黑名單，封鎖肉包店、永和豆漿、炸雞等誤配），直接綁定真實店名與單店 `googleMapsUri` 導航連結（無 Key 時無縫降級至 OpenStreetMap／區域搜尋）；
+  4. **確定性臨床硬閘門** 依 2025 AHA/ACC 高血壓指引 [12]、ADA 2026 照護標準 [13]、2020 ACR 痛風指引 [14]、LDL-C、KDIGO CKD 與 TFDA 11 類過敏原 [16] 排除禁忌餐點（當安全候選池為空時絕不放寬規則，改回報 `no_compliant_meal` 與 `order_tips`）；
+  5. **Google Gemini API (`gemini-3.5-flash-lite`) 語義排序與情境偏好引擎** 結合線上口味偏好權重、否定詞硬過濾（跨 Multi-Worker Cookie Session 記憶）與預設 Top-3 超商上限（`<= 1`），產生 **100% 引用資料庫數值** 的臨床理由（通過 `assert numbers_in(E) == db_values(R)` 一致性檢查）。
+* **E. Experiments — Evaluation & Verified Findings (v2.6)**  
+  於 `experiments.py` 在 5 組臨床族群 × 3 種穿戴活動情境（共 45 次推薦，23 道台灣外食模板）對比 3 組基準線與消融實驗：B1 最近距離（`13.33% CVR / 13.33% AVR / MAE 225.74 kcal`）、B2 靜態 600 kcal（`33.33% CVR / 26.67% AVR / MAE 140.87 kcal`）、B3 移除臨床硬閘門消融（`13.33% CVR / 13.33% AVR / MAE 91.80 kcal`）；**NutriAgent v2.6 達成 `0.00% CVR`、`0.00% AVR`、熱量 MAE `99.10 kcal`、本地延遲 `0.47 ms`**。線上正式站點同步驗證健檢 OCR `11/11` 欄位命中、小米／Google Fit 截圖 100% 辨識、竹北單店直連導航與 `19/19` 單元測試通過。
 
 ---
 
