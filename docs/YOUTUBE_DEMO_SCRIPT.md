@@ -1,6 +1,7 @@
 # NutriAgent YouTube 影片改版說明與新版錄影腳本
 
-> **原始參考影片**：[NutriAgent AI飲食代理人與信任架構 完整版 (12:12)](https://youtu.be/l5edXaSCi_M)（2026/11/11，v2.0 概念與架構版）  
+> **最新正式版影片 (v2.6 完整版 15:37)**：https://youtu.be/sO7iu-Y2WZA  
+> **原始參考影片 (v2.0 概念版 12:12)**：[NutriAgent AI飲食代理人與信任架構 完整版 (12:12)](https://youtu.be/l5edXaSCi_M)  
 > **最新正式站點 (Live Demo)**：https://nutriagent-us.onrender.com  
 > **GitHub 程式碼庫**：https://github.com/hidegonzalez/NutriAgent  
 

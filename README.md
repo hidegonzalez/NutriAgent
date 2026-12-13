@@ -7,9 +7,10 @@
 [![Flask](https://img.shields.io/badge/Flask-3.0%2B-green.svg)](https://flask.palletsprojects.com/)
 [![OpenSpec](https://img.shields.io/badge/OpenSpec-v2.6%20Compliant-brightgreen.svg)](openspec/config.yaml)
 [![Live Demo](https://img.shields.io/badge/Render-Live%20Demo-46E3B7.svg)](https://nutriagent-us.onrender.com)
+[![YouTube Demo](https://img.shields.io/badge/YouTube-v2.6%20Full%20Demo%20(15:37)-FF0000.svg)](https://youtu.be/sO7iu-Y2WZA)
 
 > **🌐 線上即時體驗 (Live Demo Site)**：https://nutriagent-us.onrender.com  
-> **📺 專題展示影片 (YouTube)**：[前作概念完整版](https://youtu.be/l5edXaSCi_M) ｜ [v2.6 改版對照與新版錄影腳本 (`docs/YOUTUBE_DEMO_SCRIPT.md`)](docs/YOUTUBE_DEMO_SCRIPT.md)  
+> **📺 專題展示影片 (YouTube)**：**[v2.6 完整實戰與迭代改良版 (15:37)](https://youtu.be/sO7iu-Y2WZA)** ｜ [前作 v2.0 概念完整版](https://youtu.be/l5edXaSCi_M) ｜ [改版對照與時間軸 (`docs/YOUTUBE_DEMO_SCRIPT.md`)](docs/YOUTUBE_DEMO_SCRIPT.md)  
 > **📄 研討會論文草稿 (IEEE Style — ICEIB 2027 / IEEE ICCE-TW 2027 / ICIEQCIM 2027)**：[Word 雙欄版 (`paper/NutriAgent_IEEE_Conference_Draft.docx`)](paper/NutriAgent_IEEE_Conference_Draft.docx) ｜ [LaTeX IEEEtran 原始碼 (`paper/NutriAgent_IEEE_Conference_Draft.tex`)](paper/NutriAgent_IEEE_Conference_Draft.tex)  
 > **📚 課程專題**：「物聯網應用與資料分析 (IoT Applications & Data Analysis)」期末專題  
 

@@ -118,7 +118,8 @@ def build_ieee_docx(output_path: Path):
         "Chien-Chun Chen (Author Name(s) Placeholder)\n"
         "IoT Applications and Data Analysis, Department of Computer Science / Engineering\n"
         "Target Venues: IEEE ICCE-TW 2027 / ICEIB 2027 / ICIEQCIM 2027\n"
-        "Live Demo: https://nutriagent-us.onrender.com  |  GitHub: https://github.com/hidegonzalez/NutriAgent"
+        "Live Demo: https://nutriagent-us.onrender.com  |  GitHub: https://github.com/hidegonzalez/NutriAgent\n"
+        "YouTube Demo Video (v2.6): https://youtu.be/sO7iu-Y2WZA"
     )
     ra.font.name = "Times New Roman"
     ra.font.size = Pt(9.5)
