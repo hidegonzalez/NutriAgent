@@ -67,6 +67,7 @@ python app.py
 
 ## 📚 專題核心文件與 OpenSpec 演進歷史
 
+* **[`NutriAgent_v2.6_10min_Presentation.pptx`](NutriAgent_v2.6_10min_Presentation.pptx)**：對應 YouTube 影片（`https://youtu.be/sO7iu-Y2WZA`）之 12 頁 10 分鐘口頭報告簡報（每頁皆含逐頁計時講者備忘錄）。
 * **[`paper/NutriAgent_IEEE_Conference_Draft.docx`](paper/NutriAgent_IEEE_Conference_Draft.docx)** / **[`.tex`](paper/NutriAgent_IEEE_Conference_Draft.tex)**：IEEE 雙欄國際研討會論文草稿（適用 ICEIB 2027 / IEEE ICCE-TW 2027 / ICIEQCIM 2027）。
 * **[`docs/YOUTUBE_DEMO_SCRIPT.md`](docs/YOUTUBE_DEMO_SCRIPT.md)**：從原影片 (`youtu.be/l5edXaSCi_M`) 升級至 v2.6 的完整改版對照表、新版 5 分鐘實機錄影腳本與 YouTube 資訊欄文案。
 * **[`NutriAgent_Proposal.docx`](NutriAgent_Proposal.docx)** / **[`PROPOSAL.md`](PROPOSAL.md)** & **[`DESIGN.md`](DESIGN.md)**：原始專題提案書與系統架構設計。
