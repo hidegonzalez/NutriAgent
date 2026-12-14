@@ -115,8 +115,8 @@ def build_ieee_docx(output_path: Path):
     p_auth.alignment = WD_ALIGN_PARAGRAPH.CENTER
     p_auth.paragraph_format.space_after = Pt(10)
     ra = p_auth.add_run(
-        "Chien-Chun Chen (Author Name(s) Placeholder)\n"
-        "IoT Applications and Data Analysis, Department of Computer Science / Engineering\n"
+        "Jian-Jun Chen, Wei-Sheng Li\n"
+        "Group 10, IoT Applications and Data Analysis, Taiwan\n"
         "Target Venues: IEEE ICCE-TW 2027 / ICEIB 2027 / ICIEQCIM 2027\n"
         "Live Demo: https://nutriagent-us.onrender.com  |  GitHub: https://github.com/hidegonzalez/NutriAgent\n"
         "YouTube Demo Video (v2.6): https://youtu.be/sO7iu-Y2WZA"
