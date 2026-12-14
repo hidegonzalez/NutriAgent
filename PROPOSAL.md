@@ -3,7 +3,7 @@
 ### A Deterministic-Guarded Conversational Dietary Decision Agent Integrating Wearable IoT Telemetry, Multimodal Report OCR, and Live Spatial LBS
 
 **課程**：物聯網應用與資料分析（IoT Applications and Data Analysis）  
-**組別／成員**：第 10 組｜陳建均 (Jian-Jun Chen)、李偉聖 (Wei-Sheng Li)  
+**組別／成員**：第 10 組｜李偉聖 (Wei-Sheng Li，組長)、陳建均 (Jian-Jun Chen)  
 **專題類型**：Domain AI Agent：`AI Agent + Domain Knowledge + Data Analytics + Real-World Application`  
 **線上正式站點 (Live Demo)**：https://nutriagent-us.onrender.com  
 **YouTube 完整介紹影片 (v2.6, 15:37)**：https://youtu.be/sO7iu-Y2WZA  

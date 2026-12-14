@@ -233,7 +233,7 @@ def build_deck(output_path: Path):
 
     p_k = tf.paragraphs[0]
     rk = p_k.add_run()
-    rk.text = "物聯網應用與資料分析 期末專題  |  第 10 組：陳建均、李偉聖  |  OpenSpec v2.6 正式雲端部署版"
+    rk.text = "物聯網應用與資料分析 期末專題  |  第 10 組：李偉聖（組長）、陳建均  |  OpenSpec v2.6 正式雲端部署版"
     rk.font.name = FONT_ZH
     rk.font.size = Pt(15)
     rk.font.bold = True
