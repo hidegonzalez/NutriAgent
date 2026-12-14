@@ -72,4 +72,5 @@ python app.py
 * **[`docs/YOUTUBE_DEMO_SCRIPT.md`](docs/YOUTUBE_DEMO_SCRIPT.md)**：從原影片 (`youtu.be/l5edXaSCi_M`) 升級至 v2.6 的完整改版對照表、新版 5 分鐘實機錄影腳本與 YouTube 資訊欄文案。
 * **[`NutriAgent_Proposal.docx`](NutriAgent_Proposal.docx)** / **[`PROPOSAL.md`](PROPOSAL.md)** & **[`DESIGN.md`](DESIGN.md)**：原始專題提案書與系統架構設計。
 * **[`AGENTS.md`](AGENTS.md)** & **[`HANDOVER.md`](HANDOVER.md)**：AI 代理人協同開發憲章與跨機接手指南。
+* **[`docs/CONVERSATION_HISTORY.md`](docs/CONVERSATION_HISTORY.md)**：從 `v1.0 → v2.6` 完整 44 輪 AI 協作開發歷史對話紀錄（已自動遮罩所有 API 金鑰與隱私資訊）。
 * **[`openspec/changes/`](openspec/changes/)**：完整 OpenSpec 規格驅動演進紀錄（`v1.0` → `v1.1` → `v1.2` → `v2.0` → `v2.1` → `v2.2` → `v2.3` → `v2.4` → `v2.5` → `v2.6`）。
