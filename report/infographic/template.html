@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>NutriAgent 資訊圖表</title>
+<style>
+  @page { size: A4; margin: 0; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 210mm; height: 297mm; background: #fff; }
+  body {
+    font-family: "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", "Heiti TC", sans-serif;
+    color: #111; font-size: 12.5px; line-height: 1.4;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+  .page { width: 210mm; height: 297mm; padding: 7mm 9mm 5mm; display: flex; flex-direction: column; gap: 3.1mm; overflow: hidden; }
+  .red { color: #c62828; }
+  .muted { color: #666; }
+  .sm { font-size: 11.2px; }
+
+  header { background: #111; color: #fff; border-radius: 10px; padding: 11px 16px 10px; display: flex; justify-content: space-between; align-items: flex-end; }
+  header h1 { font-size: 34px; line-height: 1; letter-spacing: .5px; }
+  header .sub { font-size: 15px; margin-top: 5px; font-weight: 600; }
+  header .tag { font-size: 12.5px; margin-top: 4px; color: #ddd; }
+  header .tag b { color: #ff8a80; }
+  header .who { text-align: right; font-size: 12.5px; color: #ccc; line-height: 1.6; }
+  header .who b { color: #fff; font-size: 14px; }
+
+  h2 { font-size: 15.5px; display: flex; align-items: center; gap: 7px; margin-bottom: 5px; }
+  h2 .n { background: #111; color: #fff; width: 21px; height: 21px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 13.5px; }
+  h2 .hint { font-size: 12.5px; font-weight: 400; color: #666; margin-left: auto; }
+
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .stat { border: 2px solid #111; border-radius: 9px; padding: 5px 10px 5px; }
+  .stat .big { font-size: 25px; font-weight: 800; line-height: 1.05; }
+  .stat .lab { font-size: 13.5px; font-weight: 600; }
+  .stat .src { font-size: 10.5px; color: #666; }
+  .gaps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 5px; }
+  .gap { background: #f3f3f3; border-radius: 7px; padding: 4px 8px; font-size: 11.3px; line-height: 1.3; }
+  .gap b { display: block; font-size: 12.5px; }
+
+  .pipe { display: grid; grid-template-columns: repeat(6, 1fr); gap: 0; align-items: stretch; }
+  .st { position: relative; border: 2px solid #111; border-radius: 8px; padding: 5px 7px 5px; margin-right: 12px; background: #fff; min-height: 70px; }
+  .st:last-child { margin-right: 0; }
+  .st:not(:last-child)::after { content: ""; position: absolute; right: -12px; top: 50%; transform: translateY(-50%); border-left: 9px solid #111; border-top: 7px solid transparent; border-bottom: 7px solid transparent; }
+  .st .k { font-size: 11px; font-weight: 700; color: #666; }
+  .st .t { font-size: 14px; font-weight: 800; line-height: 1.2; }
+  .st .d { font-size: 11px; line-height: 1.25; margin-top: 3px; color: #333; }
+  .st.gate { border-color: #c62828; background: #fdecea; border-width: 2.6px; }
+  .st.gate .t { color: #c62828; }
+  .gm { position: absolute; top: -9px; right: 6px; background: #555; color: #fff; font-size: 10px; font-weight: 700; border-radius: 9px; padding: 1px 7px; }
+  .pipe-note { display: flex; gap: 10px; margin-top: 5px; font-size: 11.8px; }
+  .pipe-note > div { flex: 1; border-left: 4px solid #c62828; background: #fafafa; padding: 4px 9px; }
+  .pipe-note > div.g { border-left-color: #555; }
+
+  .two { display: grid; grid-template-columns: 1.08fr 1fr; gap: 10px; }
+  table.rules { width: 100%; border-collapse: collapse; font-size: 11.6px; }
+  table.rules th { background: #111; color: #fff; font-weight: 700; padding: 4px 6px; text-align: left; }
+  table.rules td { border-bottom: 1px solid #ddd; padding: 2.6px 6px; line-height: 1.25; }
+  table.rules td:first-child { font-weight: 700; white-space: nowrap; }
+  .rules-foot { font-size: 11.5px; margin-top: 5px; color: #c62828; font-weight: 700; }
+  .box { border: 1.6px solid #bbb; border-radius: 8px; padding: 4px 9px; margin-bottom: 5px; }
+  .box:last-child { margin-bottom: 0; }
+  .box .bt { font-weight: 800; font-size: 12.8px; margin-bottom: 1px; }
+  .eq { font-family: "SF Mono", Menlo, Consolas, monospace; font-size: 11.5px; background: #f3f3f3; border-radius: 5px; padding: 2px 7px; margin: 2px 0; display: block; }
+
+  .res { display: grid; grid-template-columns: 1.35fr 1fr; gap: 12px; align-items: start; }
+  .chart { border: 2px solid #111; border-radius: 9px; padding: 7px 11px 6px; }
+  .chart .ct { font-weight: 800; font-size: 13.5px; margin-bottom: 6px; display: flex; justify-content: space-between; }
+  .bar-row { display: grid; grid-template-columns: 112px 1fr 86px; align-items: center; gap: 7px; margin: 3px 0; font-size: 12.5px; }
+  .bar-row .nm { font-weight: 600; line-height: 1.15; }
+  .track { height: 17px; background: #f0f0f0; border-radius: 4px; position: relative; overflow: hidden; }
+  .fill { position: absolute; left: 0; top: 0; bottom: 0; background: #777; border-radius: 4px; }
+  .fill.avr { background: #bbb; top: 10px; }
+  .fill.cvr { bottom: 8px; }
+  .bar-row.me .nm { color: #c62828; }
+  .bar-row .v { text-align: right; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .bar-row.me .v { color: #c62828; }
+  .legend { font-size: 11px; color: #555; display: flex; gap: 12px; margin-top: 4px; }
+  .legend i { display: inline-block; width: 18px; height: 8px; border-radius: 2px; vertical-align: middle; margin-right: 4px; }
+  .kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+  .kpi { border: 1.6px solid #bbb; border-radius: 8px; padding: 4px 9px; }
+  .kpi .big { font-size: 21px; font-weight: 800; line-height: 1.1; }
+  .kpi .lab { font-size: 12px; font-weight: 600; }
+  .kpi .d { font-size: 11px; color: #666; line-height: 1.3; }
+  .caveat { font-size: 11.8px; background: #fdecea; border-radius: 7px; padding: 5px 10px; line-height: 1.4; margin-top: 6px; }
+
+  .three { display: grid; grid-template-columns: 1.15fr 1fr 1fr; gap: 10px; }
+  ul { padding-left: 15px; }
+  li { margin: 1px 0; font-size: 11.6px; line-height: 1.33; }
+  .ver { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 2px; }
+  .ver span { font-size: 10px; border: 1.3px solid #111; border-radius: 9px; padding: 0 4px; font-weight: 700; }
+  .ver span.now { background: #111; color: #fff; }
+
+  footer { margin-top: auto; border-top: 2.5px solid #111; padding-top: 5px; display: grid; grid-template-columns: 1fr 1.25fr 0.85fr; gap: 8px; }
+  footer .lk { font-size: 11px; color: #666; }
+  footer .url { font-size: 13px; font-weight: 800; white-space: nowrap; }
+  .gen { font-size: 10px; color: #888; text-align: right; margin-top: 3px; }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <header>
+    <div>
+      <h1>NutriAgent</h1>
+      <div class="sub">結合穿戴式 IoT、健檢 OCR 與臨床規則閘門的外食決策代理人</div>
+      <div class="tag">設計原則：<b>規則先過濾</b>，語言模型只在安全名單裡排序</div>
+    </div>
+    <div class="who">物聯網應用與資料分析<br>期末專題<br><b>第 10 組　李偉聖、陳建均</b></div>
+  </header>
+
+  <section>
+    <h2><span class="n">1</span>問題：外食族每一餐都在做兩個判斷<span class="hint">附近買得到什麼 × 健檢紅字不准吃什麼</span></h2>
+    <div class="stats">
+      <div class="stat"><div class="big">逾 4 成</div><div class="lab">上班族天天外食</div><div class="src">22–65 歲，N＝1,000｜營養基金會等 [18]</div></div>
+      <div class="stat"><div class="big">3／10</div><div class="lab">20 歲以上國人符合代謝症候群</div><div class="src">國民健康署，國民營養健康調查 [17]</div></div>
+      <div class="stat"><div class="big">14 億</div><div class="lab">全球高血壓人口</div><div class="src">控制良好的僅約五分之一｜WHO [15]</div></div>
+    </div>
+    <div class="gaps">
+      <div class="gap"><b>飲食記錄 App</b>吃完才記帳，點餐當下沒建議</div>
+      <div class="gap"><b>通用 LLM</b>鈉常被低估，變異 20–70% [5]</div>
+      <div class="gap"><b>健康感知推薦</b>健康是軟目標，沒有真實店家</div>
+      <div class="gap"><b>外送與地圖平台</b>看商業指標，不管病況過敏</div>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="n">2</span>做法：一次推薦的六個階段<span class="hint">紅框＝確定性規則，不經過語言模型</span></h2>
+    <div class="pipe">
+      <div class="st"><span class="gm">Gemini</span><div class="k">01</div><div class="t">輸入</div><div class="d">對話、GPS、健檢報告與運動截圖 OCR</div></div>
+      <div class="st"><div class="k">02</div><div class="t">熱量預算</div><div class="d">BMR＋0.65×活動熱量，單餐 ≤900 kcal</div></div>
+      <div class="st"><div class="k">03</div><div class="t">空間檢索</div><div class="d">Google Places 即時店家，失敗改 OSM</div></div>
+      <div class="st gate"><div class="k">04</div><div class="t">臨床硬閘門</div><div class="d">5 類病況＋TFDA 11 類過敏原</div></div>
+      <div class="st"><span class="gm">Gemini</span><div class="k">05</div><div class="t">排序與對話</div><div class="d">偏好、營養適配、距離加權</div></div>
+      <div class="st"><div class="k">06</div><div class="t">輸出</div><div class="d">Top-3、推薦理由、地圖導航</div></div>
+    </div>
+    <div class="pipe-note">
+      <div><b class="red">安全池空了也不放寬</b>：回傳 no_compliant_meal，改給醬汁減半、不喝湯這類點餐建議。</div>
+      <div class="g"><b>Gemini 只做三件事</b>：讀圖、在安全名單內加語意分數、寫回覆。數字一律取自資料庫。</div>
+    </div>
+  </section>
+
+  <section class="two">
+    <div>
+      <h2><span class="n">3</span>臨床硬閘門：違反任一條就刪除</h2>
+      <table class="rules">
+        <tr><th>條件</th><th>觸發門檻</th><th>排除</th></tr>
+        <tr><td>高血壓</td><td>血壓 ≥130/85</td><td>鈉 &gt;700 mg、油炸</td></tr>
+        <tr><td>糖尿病前期</td><td>空腹血糖 ≥100</td><td>高 GI、添加糖 &gt;5 g</td></tr>
+        <tr><td>高尿酸／痛風</td><td>尿酸 ≥7.0</td><td>高普林</td></tr>
+        <tr><td>高血脂</td><td>LDL-C ≥130</td><td>飽和脂肪 &gt;5 g、油炸</td></tr>
+        <tr><td>慢性腎臟病</td><td>eGFR &lt;60</td><td>高鉀或高磷</td></tr>
+        <tr><td>食物過敏</td><td>使用者勾選</td><td>TFDA 11 類與別名</td></tr>
+      </table>
+      <div class="rules-foot">門檻是程式常數，{{tests_total}} 項單元測試把關</div>
+    </div>
+    <div>
+      <h2><span class="n">4</span>穿戴資料與排序</h2>
+      <div class="box"><div class="bt">手錶的活動熱量打 65 折</div>
+        <span class="eq">B = min((BMR + 0.65·E) × r, 900)</span>
+        <div class="sm">手環熱量誤差常超過 30%。步數 &gt;10,000 但心率 ≤70 判定為坐車震動，改以 2,500 步計算。</div></div>
+      <div class="box"><div class="bt">只在安全名單裡排序</div>
+        <span class="eq">0.50·偏好 + 0.35·適配 − 0.15·距離</span>
+        <div class="sm">回饋「太油」5 次，重口味權重 0.50 → 0.10。</div></div>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="n">5</span>實驗：{{profiles}} 組受試者 × 3 種活動情境，共 {{n}} 筆推薦<span class="hint">台大公館周邊 {{meals}} 道餐點</span></h2>
+    <div class="res">
+      <div class="chart">
+        <div class="ct"><span>違規率（越低越好）</span><span class="muted sm">CVR 臨床／AVR 過敏原</span></div>
+        {{bars}}
+        <div class="legend"><span><i style="background:#777"></i>CVR 臨床違規率</span><span><i style="background:#bbb"></i>AVR 過敏原違規率</span></div>
+      </div>
+      <div class="kpis">
+        <div class="kpi"><div class="big">{{mae}}</div><div class="lab">熱量 MAE（kcal）</div><div class="d">比拿掉閘門的 B3 多 {{gate_cost}} kcal，目標 ≤180</div></div>
+        <div class="kpi"><div class="big">{{latency}}</div><div class="lab">單次推薦（ms）</div><div class="d">本機計算，不含 API 網路時間</div></div>
+        <div class="kpi"><div class="big">{{tests_passed}}/{{tests_total}}</div><div class="lab">單元測試通過</div><div class="d">另有 4 階段上線前檢查</div></div>
+        <div class="kpi"><div class="big">0</div><div class="lab">金鑰出現在前端或 Git</div><div class="d">deploy_check.py 掃描</div></div>
+      </div>
+    </div>
+    <div class="caveat"><b class="red">怎麼解讀</b>：NutriAgent 的 0% 是設計上的必然結果，評分和過濾用的是同一套規則。實驗真正量到的是：<b>沒有閘門時，{{cvr_lo}}–{{cvr_hi}}% 的推薦會碰到使用者的禁忌。</b></div>
+  </section>
+
+  <section class="three">
+    <div>
+      <h2><span class="n">6</span>線上實測</h2>
+      <ul>
+        <li>Google Fit 截圖 → 652 kcal</li>
+        <li>小米截圖 → 10,847 步、613 kcal</li>
+        <li>健檢報告 OCR：11 欄全對</li>
+        <li>竹北＋「不要超商」：0 家超商</li>
+      </ul>
+      <div class="muted sm" style="margin-top:2px">各測一次，證明流程走得通</div>
+    </div>
+    <div>
+      <h2><span class="n">7</span>開發歷程</h2>
+      <div class="ver"><span>v1.0</span><span>v1.1</span><span>v1.2</span><span>v2.0</span><span>v2.1</span><span>v2.2</span><span>v2.3</span><span>v2.4</span><span>v2.5</span><span>v2.6</span><span class="now">v2.7</span></div>
+      <ul style="margin-top:4px">
+        <li>每次改動先寫 OpenSpec 變更包</li>
+        <li>v2.7：導覽模式＋11 句範例問題</li>
+      </ul>
+    </div>
+    <div>
+      <h2><span class="n">8</span>限制與下一步</h2>
+      <ul>
+        <li>{{meals}} 道餐點 → 擴充到 200 道</li>
+        <li>線上店家套用類別營養模板</li>
+        <li>規則尚未經營養師審閱</li>
+        <li>下一步：10–15 人 5 天實測</li>
+      </ul>
+    </div>
+  </section>
+
+  <footer>
+    <div><div class="lk">線上系統（加 ?tour=1 進入導覽）</div><div class="url">nutriagent-us.onrender.com</div></div>
+    <div><div class="lk">程式碼與文件</div><div class="url">github.com/hidegonzalez/NutriAgent</div></div>
+    <div><div class="lk">展示影片</div><div class="url">youtu.be/sO7iu-Y2WZA</div></div>
+  </footer>
+  <div class="gen">數字由 report/build_metrics.py 重跑產生（{{generated_on}}）。本系統提供一般飲食建議，不取代醫師或營養師。</div>
+
+</div>
+</body>
+</html>
