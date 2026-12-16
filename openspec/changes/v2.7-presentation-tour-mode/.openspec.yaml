@@ -1,0 +1,6 @@
+schema: spec-driven
+version: 2.7.0
+change_id: v2.7-presentation-tour-mode
+status: completed
+created_at: "2026-12-16"
+summary: "Add a guided presentation tour mode to the web UI: a step-by-step spotlight walkthrough where every step carries a concrete example (with one-tap 'apply example' for form steps) and the chat input step offers a verified gallery of common and non-obvious example questions."

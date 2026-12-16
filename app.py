@@ -33,6 +33,32 @@ with open(PROFILES_PATH, "r", encoding="utf-8") as f:
     PROFILES_DATA = json.load(f)
     PROFILES = {p["profile_id"]: p for p in PROFILES_DATA}
 
+# v2.7 Presentation Tour Mode: one demo persona shared by every "套用範例" button,
+# and the example question gallery shown at the chat-input step. Tests post every
+# question to /api/chat (tests/test_agent.py::test_20) so the live demo never breaks.
+TOUR_DEMO_PERSONA = {
+    "gender": "male", "age": 52, "height_cm": 172, "weight_kg": 80,
+    "sbp": 145, "dbp": 92, "glucose": 92, "uric": 7.8, "ldl": 110, "egfr": 95,
+    "allergens": ["peanuts", "crustacean"],
+    "steps": 15000, "heart_rate": 65,
+    "transport_mode": "ubike", "exclude_convenience": True,
+    "lat": 25.0135, "lon": 121.5342, "location_label": "台大公館（示範位置）",
+}
+
+TOUR_EXAMPLE_PROMPTS = [
+    {"group": "common", "text": "中午在公館，想吃清爽的便當", "expect": "recommend", "hint": "最基本的推薦"},
+    {"group": "common", "text": "剛重訓完很餓，想吃高蛋白的晚餐", "expect": "high_active", "hint": "熱量預算會跟著變高"},
+    {"group": "common", "text": "不要超商，想找餐廳坐下來吃", "expect": "exclude_convenience", "hint": "結果不會出現超商"},
+    {"group": "common", "text": "人在信義區 101 附近，午餐吃什麼？", "expect": "location", "hint": "改到信義區找店"},
+    {"group": "unexpected", "text": "排骨便當為什麼不能吃？", "expect": "explain", "hint": "列出被閘門擋下的原因"},
+    {"group": "unexpected", "text": "海鮮粥能吃嗎？", "expect": "explain", "hint": "過敏原也會被擋下"},
+    {"group": "unexpected", "text": "今天整天坐在圖書館沒動，晚餐吃什麼比較好？", "expect": "sedentary", "hint": "熱量預算會跟著變低"},
+    {"group": "unexpected", "text": "我對海鮮、牛奶、大豆、小麥、芝麻都過敏，還有東西能吃嗎？", "expect": "many_allergens", "hint": "限制再多也會找安全的"},
+    {"group": "followup", "text": "太油了，換清淡一點", "expect": "too_oily", "hint": "調整口味權重再排一次"},
+    {"group": "followup", "text": "還有別的嗎", "expect": "skip", "hint": "換一批推薦"},
+    {"group": "followup", "text": "就吃這個", "expect": "accept", "hint": "直接開 Google 地圖導航"},
+]
+
 HTML_TEMPLATE = r"""
 <!DOCTYPE html>
 <html lang="zh-TW">
@@ -663,6 +689,91 @@ HTML_TEMPLATE = r"""
                 font-size: 16px;
             }
         }
+
+        /* ===== v2.7 Presentation Tour Mode ===== */
+        .top-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+        .btn-tour {
+            background: rgba(56, 189, 248, 0.14);
+            border: 1px solid rgba(56, 189, 248, 0.45);
+            color: #7dd3fc;
+            font-size: 12.5px;
+            font-weight: 700;
+            padding: 6px 11px;
+            border-radius: 8px;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+        .tour-dim { position: fixed; inset: 0; background: rgba(3, 7, 12, 0.72); z-index: 2000; pointer-events: none; display: none; }
+        .tour-dim.show { display: block; }
+        .tour-spot {
+            position: fixed;
+            z-index: 2001;
+            border-radius: 12px;
+            box-shadow: 0 0 0 3px var(--accent), 0 0 0 9999px rgba(3, 7, 12, 0.72);
+            pointer-events: none;
+            transition: left 0.2s ease, top 0.2s ease, width 0.2s ease, height 0.2s ease;
+        }
+        .tour-card {
+            position: fixed;
+            z-index: 2002;
+            width: min(400px, calc(100vw - 24px));
+            max-height: calc(100dvh - 24px);
+            overflow-y: auto;
+            background: #111827;
+            border: 1px solid rgba(56, 189, 248, 0.35);
+            border-radius: 14px;
+            padding: 16px 18px;
+            box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
+            color: var(--text);
+        }
+        .tour-card.wide { width: min(600px, calc(100vw - 24px)); }
+        .tour-card.center { left: 50% !important; top: 50% !important; transform: translate(-50%, -50%); width: min(520px, calc(100vw - 24px)); }
+        .tour-card.sheet { left: 10px !important; right: 10px; bottom: 10px; top: auto !important; width: auto; max-height: 50dvh; transform: none; }
+        .tour-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+        .tour-count { font-size: 12px; color: var(--accent); font-weight: 700; letter-spacing: 0.04em; }
+        .tour-x { background: none; border: none; color: var(--text-sub); font-size: 16px; cursor: pointer; padding: 2px 6px; }
+        .tour-card h3 { font-size: 17px; margin-bottom: 6px; }
+        .tour-body { font-size: 14px; line-height: 1.65; color: #d1d5db; }
+        .tour-example { margin-top: 12px; background: rgba(16, 185, 129, 0.08); border-left: 3px solid var(--primary); border-radius: 8px; padding: 10px 12px; }
+        .tour-ex-lbl { font-size: 11.5px; font-weight: 700; color: #34d399; margin-bottom: 4px; }
+        .tour-example p { font-size: 13.5px; line-height: 1.6; color: #e5e7eb; }
+        .tour-apply { margin-top: 8px; background: var(--primary); color: #04120c; border: none; border-radius: 8px; padding: 6px 12px; font-size: 13px; font-weight: 700; cursor: pointer; }
+        .tour-apply:disabled { opacity: 0.6; cursor: wait; }
+        .tour-apply-msg { margin-top: 6px; font-size: 12.5px; color: #fbbf24; line-height: 1.5; }
+        .tour-gallery { margin-top: 12px; display: flex; flex-direction: column; gap: 10px; }
+        .tour-group-title { font-size: 12.5px; font-weight: 700; color: #7dd3fc; margin-bottom: 6px; }
+        .tour-q-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+        .tour-q {
+            display: block;
+            width: 100%;
+            text-align: left;
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 8px 10px;
+            color: var(--text);
+            font-size: 13.5px;
+            line-height: 1.45;
+            cursor: pointer;
+        }
+        .tour-q:hover:not(:disabled) { border-color: var(--accent); }
+        .tour-q small { display: block; font-size: 11.5px; color: var(--text-sub); margin-top: 3px; }
+        .tour-q:disabled { opacity: 0.45; cursor: not-allowed; }
+        .tour-note { font-size: 12px; color: var(--text-sub); margin-bottom: 6px; }
+        .tour-wait { margin-top: 10px; font-size: 13px; color: #fbbf24; }
+        .tour-nav { display: flex; gap: 8px; margin-top: 14px; }
+        .tour-nav button { flex: 1; padding: 8px 10px; border-radius: 8px; font-size: 13.5px; font-weight: 700; cursor: pointer; border: 1px solid var(--border); background: rgba(255, 255, 255, 0.06); color: var(--text); }
+        .tour-nav .tour-next { background: var(--accent); color: #04121c; border-color: transparent; }
+        .tour-nav button:disabled { opacity: 0.4; cursor: default; }
+        .tour-kbd { margin-top: 8px; font-size: 11px; color: var(--text-sub); text-align: center; }
+        @media (max-width: 900px) {
+            .tour-kbd { display: none; }
+            .tour-q-grid { grid-template-columns: 1fr; }
+        }
+        @media (max-width: 420px) {
+            /* Keep the top bar on one line once the tour button is added */
+            .top-title { display: none !important; }
+        }
     </style>
 </head>
 <body>
@@ -684,7 +795,7 @@ HTML_TEMPLATE = r"""
                         <span id="liveBmiBadge" class="pill pill-info">BMI 22.5</span>
                     </div>
                     <input type="file" id="healthReportInput" accept="image/*" style="display: none;" onchange="uploadHealthReportOCR(event)">
-                    <button class="btn-primary" style="margin-bottom: 8px;" onclick="document.getElementById('healthReportInput').click()">
+                    <button class="btn-primary" id="btnHealthOcr" style="margin-bottom: 8px;" onclick="document.getElementById('healthReportInput').click()">
                         📄 上傳健檢報告／健康存摺截圖
                     </button>
                     <div id="healthOcrStatus" class="status-note" style="display: none;"></div>
@@ -822,7 +933,7 @@ HTML_TEMPLATE = r"""
                 <div class="side-card">
                     <div class="card-title">
                         <span>📍 位置與交通</span>
-                        <button class="btn-sm" onclick="detectUserGPS()">📍 重新定位</button>
+                        <button class="btn-sm" onclick="tourLocationLocked = false; detectUserGPS()">📍 重新定位</button>
                     </div>
                     <div class="form-row grid-2">
                         <div>
@@ -872,7 +983,10 @@ HTML_TEMPLATE = r"""
             <header class="top-bar">
                 <button class="btn-menu" onclick="openDrawer()">⚙️ 個人設定</button>
                 <div class="top-title">🥗 NutriAgent</div>
-                <button class="btn-new-chat" onclick="resetConversation()">＋ 新對話</button>
+                <div class="top-actions">
+                    <button class="btn-tour" id="btnTour" onclick="startTour()">🎓 導覽</button>
+                    <button class="btn-new-chat" onclick="resetConversation()">＋ 新對話</button>
+                </div>
             </header>
 
             <!-- Compact clickable status chips -->
@@ -1014,6 +1128,7 @@ HTML_TEMPLATE = r"""
             statusEl.innerText = "⏳ 定位中...";
             navigator.geolocation.getCurrentPosition(
                 (pos) => {
+                    if (tourLocationLocked) return;
                     const lat = pos.coords.latitude.toFixed(4);
                     const lon = pos.coords.longitude.toFixed(4);
                     document.getElementById("inpLat").value = lat;
@@ -1334,6 +1449,7 @@ HTML_TEMPLATE = r"""
         }
 
         function renderAgentChatResponse(data) {
+            tourLastChat = data;
             if (data.metabolic_budget) {
                 document.getElementById("chipBudget").innerText = `🎯 建議 ${data.metabolic_budget.target_meal_calories} kcal`;
             }
@@ -1480,7 +1596,313 @@ HTML_TEMPLATE = r"""
             refreshSummaryBar();
             detectUserGPS();
             syncInitialWearable();
+            const qs = new URLSearchParams(location.search);
+            if (qs.get("tour") === "1") {
+                qs.delete("tour");
+                const rest = qs.toString();
+                history.replaceState(null, "", location.pathname + (rest ? "?" + rest : ""));
+                setTimeout(startTour, 500);
+            }
         };
+
+        /* ===== v2.7 Presentation Tour Mode ===== */
+        const TOUR_PROMPTS = {{ tour_prompts|tojson }};
+        const TOUR_PERSONA = {{ tour_persona|tojson }};
+        const TOUR_GROUPS = [
+            { key: "common", title: "常用問法" },
+            { key: "unexpected", title: "你可能沒想到可以這樣問" },
+            { key: "followup", title: "拿到推薦之後可以這樣回" }
+        ];
+        let tourIdx = -1;
+        let tourBusy = false;
+        let tourLastChat = null;
+        let tourLocationLocked = false;
+        const tourEls = {};
+
+        function tourIsMobile() { return window.innerWidth <= 900; }
+        function tourEsc(s) {
+            return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+        }
+        function tourSleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+        function tourSet(id, v) { const el = document.getElementById(id); if (el) el.value = v; }
+        function tourCardOf(id) { const el = document.getElementById(id); return el ? el.closest(".side-card") : null; }
+        function tourHasRecs() {
+            return !!(tourLastChat && Array.isArray(tourLastChat.recommendations) && tourLastChat.recommendations.length);
+        }
+
+        function tourApplyHealth() {
+            const p = TOUR_PERSONA;
+            tourSet("inpGender", p.gender); tourSet("inpAge", p.age);
+            tourSet("inpHeight", p.height_cm); tourSet("inpWeight", p.weight_kg);
+            tourSet("inpSbp", p.sbp); tourSet("inpDbp", p.dbp); tourSet("inpGlucose", p.glucose);
+            tourSet("inpUric", p.uric); tourSet("inpLdl", p.ldl); tourSet("inpEgfr", p.egfr);
+            updateClinicalRuleBadges();
+            return "已填入：男性、52 歲、血壓 145/92、尿酸 7.8。紅框的欄位就是超過門檻的數值。";
+        }
+        function tourApplyAllergens() {
+            ALLERGEN_KEYS.forEach(k => {
+                const el = document.getElementById("allg_" + k);
+                if (el) el.checked = TOUR_PERSONA.allergens.includes(k);
+            });
+            return "已勾選：花生、蝦／蟹。";
+        }
+        async function tourApplyActivity() {
+            const p = TOUR_PERSONA;
+            tourSet("inpManualSteps", p.steps); tourSet("inpManualKcal", ""); tourSet("inpManualHr", p.heart_rate);
+            await applyManualWearable();
+            const note = document.getElementById("fitAutoLevelBadge");
+            return note && note.innerText ? "系統回應：" + note.innerText : "已套用。";
+        }
+        function tourApplyLocation() {
+            const p = TOUR_PERSONA;
+            tourSet("transportMode", p.transport_mode); onTransportChange();
+            tourSet("inpLat", p.lat); tourSet("inpLon", p.lon);
+            tourLocationLocked = true;
+            const s = document.getElementById("locStatusMsg");
+            if (s) s.innerText = "📍 " + p.location_label;
+            document.getElementById("chkExcludeConv").checked = !!p.exclude_convenience;
+            refreshSummaryBar();
+            return "已設定：台大公館、騎 YouBike 搜尋 2.5 km、不推薦超商。按「📍 重新定位」可以改回目前位置。";
+        }
+
+        const TOUR_STEPS = [
+            {
+                title: "NutriAgent 在做什麼",
+                target: null,
+                body: "告訴它你想吃什麼，它會依你的健檢數值、過敏食材、今天的運動量和所在位置，從附近的店挑出三個可以吃的選項。",
+                example: "52 歲、血壓和尿酸都偏高、對花生和蝦過敏，中午站在公館的便當店門口，不知道該吃什麼。接下來每一步都用這個人示範。"
+            },
+            {
+                title: "第 1 步：填健檢數值",
+                target: () => tourCardOf("inpSbp"), drawer: true,
+                body: "填身高、體重和健檢報告上的數字。超過臨床門檻的欄位會變紅，下方會出現這個人吃飯要遵守的規則。",
+                example: "血壓 145/92、尿酸 7.8 → 出現「低鈉・非油炸」和「低普林」兩條規則，之後所有推薦都要先通過它們。",
+                apply: tourApplyHealth, focus: "activeRuleBadges"
+            },
+            {
+                title: "不想手打？拍健檢報告",
+                target: () => document.getElementById("btnHealthOcr"), drawer: true,
+                body: "拍紙本健檢報告，或健康存摺 App 的截圖，系統會讀出數字自動填進上面的欄位。",
+                example: "拍一張寫著「血壓 138/88、尿酸 7.6」的報告 → 兩個欄位自動帶入，紅字規則跟著更新。（這個功能需要設定 Gemini 金鑰）"
+            },
+            {
+                title: "第 2 步：勾選過敏或不吃的食材",
+                target: () => tourCardOf("allg_peanuts"), drawer: true,
+                body: "含有這些食材的餐點，在排序之前就會被刪掉，語言模型完全看不到。",
+                example: "勾「花生」「蝦／蟹」→ 標示含花生、甲殼類，或籠統標成「海鮮」的餐點，全部排除。",
+                apply: tourApplyAllergens
+            },
+            {
+                title: "第 3 步：今天動了多少",
+                target: () => tourCardOf("inpManualSteps"), drawer: true,
+                body: "上傳運動 App 的截圖，或直接輸入手錶上的步數，系統會判斷今天的活動量，決定這一餐能吃多少熱量。",
+                example: "輸入 15,000 步、心率 65 → 步數很多但心跳很慢，系統判斷可能是騎車或坐車時手環誤記，改以 2,500 步計算，不會因此讓你多吃。",
+                apply: tourApplyActivity, focus: "fitAutoLevelBadge"
+            },
+            {
+                title: "第 4 步：位置與交通方式",
+                target: () => tourCardOf("transportMode"), drawer: true,
+                body: "系統會抓手機定位，再依交通方式決定要找多遠的店。不想吃超商也可以直接排除。",
+                example: "把位置設在台大公館、改騎 YouBike（搜尋 2.5 km），並勾選不推薦超商。",
+                apply: tourApplyLocation, focus: "chkExcludeConv"
+            },
+            {
+                title: "目前的設定一眼看完",
+                target: () => document.querySelector(".summary-bar"),
+                body: "這一列顯示這一餐的建議熱量、今天的步數和交通方式。點一下可以回去改設定。",
+                example: "同一個人，剛重訓完和整天坐著不動，系統算出的這一餐建議熱量不一樣。等一下問問題時可以注意這個數字。"
+            },
+            {
+                title: "第 5 步：直接問",
+                target: () => document.querySelector(".input-dock"), wide: true, gallery: ["common", "unexpected", "followup"],
+                body: "用平常說話的方式問就可以，不用選單。點下面任何一句會直接送出。",
+                example: null
+            },
+            {
+                title: "看推薦結果",
+                target: () => {
+                    const rows = document.querySelectorAll("#chatStream .msg-row.agent");
+                    return rows.length ? rows[rows.length - 1] : document.getElementById("chatStream");
+                },
+                gallery: ["followup"], scrollBlock: "start", corner: "left",
+                body: "每道推薦都附上熱量、蛋白質、鈉和距離。這些數字直接取自資料庫，不讓語言模型自己寫，按地圖按鈕可以直接導航。",
+                example: "看完推薦不滿意，直接用一句話回它，系統會調整口味偏好再排一次。"
+            },
+            {
+                title: "導覽結束",
+                target: null,
+                body: "剛才套用的範例資料會保留，可以直接接著示範。想從頭再看一次，按右上角的「🎓 導覽」。",
+                example: "也可以試著把尿酸改回 5.5，再問一次「排骨便當為什麼不能吃？」，看看擋下的原因少了哪一條。"
+            }
+        ];
+        const TOUR_RESULT_STEP = TOUR_STEPS.findIndex(s => s.title === "看推薦結果");
+
+        function startTour() {
+            if (tourEls.root) endTour();
+            const root = document.createElement("div");
+            root.className = "tour-root";
+            root.innerHTML = '<div class="tour-dim"></div><div class="tour-spot"></div><div class="tour-card" role="dialog" aria-live="polite"></div>';
+            document.body.appendChild(root);
+            tourEls.root = root;
+            tourEls.dim = root.querySelector(".tour-dim");
+            tourEls.spot = root.querySelector(".tour-spot");
+            tourEls.card = root.querySelector(".tour-card");
+            document.addEventListener("keydown", tourKey);
+            window.addEventListener("resize", tourReposition);
+            document.addEventListener("scroll", tourReposition, true);
+            tourGo(0);
+        }
+
+        function endTour() {
+            if (!tourEls.root) return;
+            tourEls.root.remove();
+            Object.keys(tourEls).forEach(k => delete tourEls[k]);
+            document.removeEventListener("keydown", tourKey);
+            window.removeEventListener("resize", tourReposition);
+            document.removeEventListener("scroll", tourReposition, true);
+            tourIdx = -1;
+            tourBusy = false;
+        }
+
+        function tourKey(e) {
+            if (tourIdx < 0) return;
+            if (e.key === "Escape") { endTour(); return; }
+            const tag = (e.target && e.target.tagName) || "";
+            if (["INPUT", "TEXTAREA", "SELECT"].includes(tag) || tourBusy) return;
+            if (e.key === "ArrowRight") { e.preventDefault(); tourGo(tourIdx + 1); }
+            if (e.key === "ArrowLeft") { e.preventDefault(); tourGo(tourIdx - 1); }
+        }
+
+        async function tourGo(i) {
+            if (!tourEls.root || i < 0 || i >= TOUR_STEPS.length) return;
+            tourIdx = i;
+            const st = TOUR_STEPS[i];
+            if (tourIsMobile()) {
+                const open = document.getElementById("settingsSidebar").classList.contains("open");
+                if (st.drawer && !open) { openDrawer(); await tourSleep(300); }
+                if (!st.drawer && open) { closeDrawer(); await tourSleep(300); }
+            }
+            if (tourIdx !== i || !tourEls.root) return;
+            const el = st.target ? st.target() : null;
+            if (el) el.scrollIntoView({ block: tourIsMobile() ? "start" : (st.scrollBlock || "center"), behavior: "auto" });
+            tourRenderCard(st, i);
+            requestAnimationFrame(tourReposition);
+        }
+
+        function tourRenderGallery(keys) {
+            const hasRecs = tourHasRecs();
+            return '<div class="tour-gallery">' + TOUR_GROUPS.filter(g => keys.includes(g.key)).map(g => {
+                const items = TOUR_PROMPTS.map((p, idx) => ({ p, idx })).filter(x => x.p.group === g.key);
+                const locked = g.key === "followup" && !hasRecs;
+                const note = locked ? '<div class="tour-note">要先有一次推薦結果，這一組才能用。</div>' : "";
+                return '<div><div class="tour-group-title">' + tourEsc(g.title) + '</div>' + note + '<div class="tour-q-grid">' +
+                    items.map(x => '<button class="tour-q" ' + (locked ? "disabled" : "") + ' onclick="tourAsk(' + x.idx + ')">' +
+                        tourEsc(x.p.text) + '<small>' + tourEsc(x.p.hint) + '</small></button>').join("") +
+                    '</div></div>';
+            }).join("") + '</div>';
+        }
+
+        function tourRenderCard(st, i) {
+            const last = i === TOUR_STEPS.length - 1;
+            let html = '<div class="tour-head"><span class="tour-count">導覽 ' + (i + 1) + ' / ' + TOUR_STEPS.length +
+                '</span><button class="tour-x" onclick="endTour()" aria-label="結束導覽">✕</button></div>';
+            html += '<h3>' + tourEsc(st.title) + '</h3><p class="tour-body">' + tourEsc(st.body) + '</p>';
+            if (st.example) {
+                html += '<div class="tour-example"><div class="tour-ex-lbl">範例</div><p>' + tourEsc(st.example) + '</p>';
+                if (st.apply) html += '<button class="tour-apply" onclick="tourRunApply()">套用範例</button><div class="tour-apply-msg"></div>';
+                html += '</div>';
+            }
+            if (st.gallery) html += tourRenderGallery(st.gallery);
+            html += '<div class="tour-nav"><button onclick="tourGo(' + (i - 1) + ')" ' + (i === 0 ? "disabled" : "") + '>← 上一步</button>' +
+                '<button class="tour-next" onclick="' + (last ? "endTour()" : "tourGo(" + (i + 1) + ")") + '">' + (last ? "完成" : "下一步 →") + '</button></div>';
+            html += '<div class="tour-kbd">鍵盤 ← → 切換步驟，Esc 結束</div>';
+            const card = tourEls.card;
+            card.className = "tour-card" + (st.wide ? " wide" : "");
+            card.innerHTML = html;
+            card.scrollTop = 0;
+        }
+
+        async function tourRunApply() {
+            const st = TOUR_STEPS[tourIdx];
+            if (!st || !st.apply || tourBusy) return;
+            const btn = tourEls.card.querySelector(".tour-apply");
+            const msg = tourEls.card.querySelector(".tour-apply-msg");
+            tourBusy = true;
+            if (btn) btn.disabled = true;
+            try {
+                const text = await st.apply();
+                if (msg) msg.innerText = text || "";
+            } catch (_) {
+                if (msg) msg.innerText = "套用失敗，請再試一次。";
+            }
+            tourBusy = false;
+            if (btn) btn.disabled = false;
+            if (tourIsMobile() && st.focus) {
+                // The bottom sheet covers the lower half on phones: lift the visible effect above it
+                const f = document.getElementById(st.focus);
+                const body = f ? f.closest(".sidebar-body") : null;
+                if (f && body) {
+                    f.scrollIntoView({ block: "start", behavior: "auto" });
+                    body.scrollTop -= Math.round(window.innerHeight * 0.18);
+                }
+            }
+            requestAnimationFrame(tourReposition);
+        }
+
+        async function tourAsk(idx) {
+            const p = TOUR_PROMPTS[idx];
+            if (!p || tourBusy) return;
+            tourBusy = true;
+            tourEls.card.querySelectorAll("button").forEach(b => { if (!b.classList.contains("tour-x")) b.disabled = true; });
+            const wait = document.createElement("div");
+            wait.className = "tour-wait";
+            wait.innerText = "⏳ 已送出「" + p.text + "」，等待回覆…";
+            tourEls.card.appendChild(wait);
+            document.getElementById("chatInput").value = p.text;
+            await sendChatMessage();
+            tourBusy = false;
+            if (tourEls.root) tourGo(TOUR_RESULT_STEP);
+        }
+
+        function tourReposition() {
+            if (tourIdx < 0 || !tourEls.root) return;
+            const st = TOUR_STEPS[tourIdx];
+            const el = st.target ? st.target() : null;
+            const spot = tourEls.spot, card = tourEls.card, dim = tourEls.dim;
+            card.classList.remove("center", "sheet");
+            card.style.left = ""; card.style.top = "";
+            if (!el) {
+                spot.style.display = "none";
+                dim.classList.add("show");
+                card.classList.add("center");
+                return;
+            }
+            dim.classList.remove("show");
+            spot.style.display = "block";
+            const vw = window.innerWidth, vh = window.innerHeight, pad = 6, gap = 14, m = 12;
+            const raw = el.getBoundingClientRect();
+            const r = {
+                left: Math.max(raw.left, 4), right: Math.min(raw.right, vw - 4),
+                top: Math.max(raw.top, 4), bottom: Math.min(raw.bottom, vh - 4)
+            };
+            spot.style.left = (r.left - pad) + "px";
+            spot.style.top = (r.top - pad) + "px";
+            spot.style.width = Math.max(0, r.right - r.left + pad * 2) + "px";
+            spot.style.height = Math.max(0, r.bottom - r.top + pad * 2) + "px";
+            if (tourIsMobile()) { card.classList.add("sheet"); return; }
+            const cw = card.offsetWidth, ch = card.offsetHeight;
+            let left, top;
+            if (st.corner === "left") { left = m; top = vh - ch - m; }
+            else if (r.right + gap + cw <= vw - m) { left = r.right + gap; top = r.top; }
+            else if (r.left - gap - cw >= m) { left = r.left - gap - cw; top = r.top; }
+            else if (r.top - gap - ch >= m) { top = r.top - gap - ch; left = r.left; }
+            else if (r.bottom + gap + ch <= vh - m) { top = r.bottom + gap; left = r.left; }
+            else { left = vw - cw - m; top = vh - ch - m; }
+            left = Math.min(Math.max(left, m), vw - cw - m);
+            top = Math.min(Math.max(top, m), vh - ch - m);
+            card.style.left = left + "px";
+            card.style.top = top + "px";
+        }
     </script>
 </body>
 </html>
@@ -1585,7 +2007,9 @@ def index():
         HTML_TEMPLATE,
         provider_oauth_map=oauth_map,
         any_oauth_enabled=any(oauth_map.values()),
-        fit_connected=fit_connected
+        fit_connected=fit_connected,
+        tour_prompts=TOUR_EXAMPLE_PROMPTS,
+        tour_persona=TOUR_DEMO_PERSONA
     )
 
 
