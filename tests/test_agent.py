@@ -423,5 +423,91 @@ class TestNutriAgent(unittest.TestCase):
             self.assertGreaterEqual(payload["recognized_count"], 10)
 
 
+    def test_20_presentation_tour_examples(self):
+        """v2.7: the tour renders, and every example question in the gallery behaves as advertised offline."""
+        import os
+        from unittest.mock import patch
+        from app import app as flask_app, agent as app_agent, TOUR_EXAMPLE_PROMPTS, TOUR_DEMO_PERSONA
+
+        persona = TOUR_DEMO_PERSONA
+        payload = {
+            "custom_profile": {
+                "age": persona["age"], "gender": persona["gender"],
+                "height_cm": persona["height_cm"], "weight_kg": persona["weight_kg"],
+                "metrics": {
+                    "blood_pressure_systolic": persona["sbp"], "blood_pressure_diastolic": persona["dbp"],
+                    "fasting_glucose_mg_dl": persona["glucose"], "uric_acid_mg_dl": persona["uric"],
+                    "ldl_c_mg_dl": persona["ldl"], "egfr_ml_min": persona["egfr"],
+                },
+            },
+            "allergens": persona["allergens"],
+            "lat": persona["lat"], "lon": persona["lon"],
+            "radius_km": 1.2, "transport_mode": "walking", "meal_type": "lunch",
+        }
+
+        def ask(client, text):
+            r = client.post("/api/chat", json=dict(payload, message=text))
+            self.assertEqual(r.status_code, 200, text)
+            data = r.get_json()
+            self.assertEqual(data["status"], "success", text)
+            return data
+
+        saved_key = app_agent.drl.api_key
+        app_agent.drl.api_key = ""
+        try:
+            with patch.dict(os.environ, {"GEMINI_API_KEY": "", "GOOGLE_MAPS_API_KEY": ""}):
+                # 1. The index page carries the tour button, the engine, and the same prompt list
+                html = flask_app.test_client().get("/").get_data(as_text=True)
+                self.assertIn('id="btnTour"', html)
+                self.assertIn("function startTour()", html)
+                start = html.index("const TOUR_PROMPTS = ") + len("const TOUR_PROMPTS = ")
+                rendered = json.loads(html[start:html.index(";\n", start)])
+                self.assertEqual(rendered, TOUR_EXAMPLE_PROMPTS)
+                self.assertEqual({p["group"] for p in TOUR_EXAMPLE_PROMPTS}, {"common", "unexpected", "followup"})
+
+                # 2. Every question returns its declared behaviour
+                for item in TOUR_EXAMPLE_PROMPTS:
+                    client = flask_app.test_client()
+                    expect = item["expect"]
+                    if item["group"] == "followup":
+                        first = ask(client, "中午在公館，想吃清爽的便當")
+                        self.assertGreater(len(first["recommendations"]), 0)
+                    data = ask(client, item["text"])
+                    info = data.get("intent_info") or {}
+                    recs = data.get("recommendations") or []
+                    if expect == "recommend":
+                        self.assertGreater(len(recs), 0)
+                    elif expect == "high_active":
+                        self.assertEqual(info.get("activity_preset"), "high_active")
+                        self.assertGreater(len(recs), 0)
+                    elif expect == "sedentary":
+                        self.assertEqual(info.get("activity_preset"), "sedentary")
+                        self.assertGreater(len(recs), 0)
+                    elif expect == "exclude_convenience":
+                        self.assertIn("便利商店", info.get("excluded_categories", []))
+                        self.assertGreater(len(recs), 0)
+                        for meal in recs:
+                            self.assertNotEqual(meal.get("store_category"), "便利商店")
+                    elif expect == "location":
+                        self.assertEqual(info.get("location_label"), "信義微風商圈")
+                        self.assertGreater(len(recs), 0)
+                    elif expect == "explain":
+                        self.assertEqual(info.get("intent"), "explain_violation")
+                        self.assertIn("攔截原因", data["reply"])
+                    elif expect == "many_allergens":
+                        self.assertTrue({"seafood", "dairy", "soy", "gluten", "sesame"} <= set(info.get("detected_allergens", [])))
+                        self.assertGreater(len(recs), 0)
+                    elif expect in ("too_oily", "skip"):
+                        self.assertEqual(info.get("feedback_type"), expect)
+                        self.assertIsNotNone(data.get("feedback_update"))
+                        self.assertGreater(len(recs), 0)
+                    elif expect == "accept":
+                        self.assertEqual(data.get("action"), "meal_selected")
+                        self.assertTrue(data["selected_meal"]["maps_url"].startswith("https://www.google.com/maps/"))
+                    else:
+                        self.fail(f"unknown expectation {expect!r} for {item['text']}")
+        finally:
+            app_agent.drl.api_key = saved_key
+
 if __name__ == "__main__":
     unittest.main()
