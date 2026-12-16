@@ -1,0 +1,60 @@
+{
+  "generated_on": "2026-12-16",
+  "experiments": {
+    "B1_Nearest": {
+      "n": 45,
+      "cvr_pct": 13.33,
+      "avr_pct": 13.33,
+      "caloric_mae_kcal": 225.74,
+      "mean_latency_ms": 0.0
+    },
+    "B2_StaticCal": {
+      "n": 45,
+      "cvr_pct": 33.33,
+      "avr_pct": 26.67,
+      "caloric_mae_kcal": 140.87,
+      "mean_latency_ms": 0.0
+    },
+    "B3_Ablation_NoGate": {
+      "n": 45,
+      "cvr_pct": 13.33,
+      "avr_pct": 13.33,
+      "caloric_mae_kcal": 91.8,
+      "mean_latency_ms": 0.12
+    },
+    "NutriAgent_v2.6": {
+      "n": 45,
+      "cvr_pct": 0.0,
+      "avr_pct": 0.0,
+      "caloric_mae_kcal": 99.1,
+      "mean_latency_ms": 0.26
+    }
+  },
+  "benchmark": {
+    "benchmark_status": "PASSED",
+    "total_evaluations": 45,
+    "clinical_violation_rate_pct": 0.0,
+    "allergen_violation_rate_pct": 0.0,
+    "caloric_mae_kcal": 99.1,
+    "mean_latency_ms": 0.25,
+    "p95_latency_ms": 0.27,
+    "drl_adaptation_sensitivity": 0.4,
+    "kpi_targets": {
+      "cvr_target_pct": 0.0,
+      "avr_target_pct": 0.0,
+      "caloric_mae_target_kcal": "<= 180.0",
+      "latency_target_ms": "<= 50.0"
+    }
+  },
+  "tests": {
+    "total": 20,
+    "passed": 20,
+    "failed": 0
+  },
+  "data": {
+    "meals_total": 23,
+    "meals_convenience": 8,
+    "meal_categories": 13,
+    "profiles_total": 5
+  }
+}
