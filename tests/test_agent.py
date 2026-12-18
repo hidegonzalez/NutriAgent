@@ -509,5 +509,54 @@ class TestNutriAgent(unittest.TestCase):
         finally:
             app_agent.drl.api_key = saved_key
 
+    def test_21_no_duplicate_stores_within_same_conversation(self):
+        """Verify the same conversation does not repeat already-recommended stores across turns."""
+        fresh_agent = NutriAgent()
+        p_healthy = self.profiles["P_005_HEALTHY_SEDENTARY"]
+
+        r1 = fresh_agent.chat(
+            user_message="推薦公館附近適合我的午餐",
+            user_profile=p_healthy,
+            user_lat=25.0135,
+            user_lon=121.5342
+        )
+        stores_t1 = {m["store_name"] for m in r1["recommendations"]}
+        self.assertEqual(len(stores_t1), len(r1["recommendations"]))
+        self.assertGreaterEqual(len(stores_t1), 3)
+
+        r2 = fresh_agent.chat(
+            user_message="換別家看看",
+            user_profile=p_healthy,
+            user_lat=25.0135,
+            user_lon=121.5342
+        )
+        stores_t2 = {m["store_name"] for m in r2["recommendations"]}
+        self.assertGreater(len(stores_t2), 0)
+        self.assertTrue(
+            stores_t1.isdisjoint(stores_t2),
+            f"Repeated stores across turns: {stores_t1 & stores_t2}"
+        )
+
+        # Resetting conversation clears shown-store memory
+        fresh_agent.clear_conversation()
+        self.assertEqual(len(fresh_agent.session_recommended_stores), 0)
+
+        # Verify Flask /api/chat session cookie also prevents repeats across turns
+        from app import app as flask_app, agent as app_agent
+        saved_key = app_agent.drl.api_key
+        app_agent.drl.api_key = ""
+        try:
+            client = flask_app.test_client()
+            resp1 = client.post("/api/chat", json={"message": "推薦公館午餐", "lat": 25.0135, "lon": 121.5342}).get_json()
+            resp2 = client.post("/api/chat", json={"message": "換別家看看", "lat": 25.0135, "lon": 121.5342}).get_json()
+            s1 = {m["store_name"] for m in resp1.get("recommendations", [])}
+            s2 = {m["store_name"] for m in resp2.get("recommendations", [])}
+            self.assertGreater(len(s1), 0)
+            self.assertGreater(len(s2), 0)
+            self.assertTrue(s1.isdisjoint(s2), f"API session repeated stores: {s1 & s2}")
+        finally:
+            app_agent.drl.api_key = saved_key
+
+
 if __name__ == "__main__":
     unittest.main()

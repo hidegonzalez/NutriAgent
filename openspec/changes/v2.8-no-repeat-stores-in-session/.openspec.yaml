@@ -1,0 +1,6 @@
+schema: spec-driven
+version: 2.8.0
+change_id: v2.8-no-repeat-stores-in-session
+status: completed
+created_at: "2026-12-18"
+summary: "Prevent recommending duplicate stores within the same conversation by retaining up to 4 real stores per category in SpatialLBSEngine, tracking shown store names in NutriAgent & multi-worker Flask cookie sessions, and gracefully cycling only when all safe stores are exhausted."

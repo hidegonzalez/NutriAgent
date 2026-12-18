@@ -39,6 +39,7 @@ class NutriAgent:
         self.last_recommended_meals: List[Dict[str, Any]] = []
         self.conversation_history: List[Dict[str, str]] = []
         self.session_excluded_categories: set = set()
+        self.session_recommended_stores: set = set()
 
     def set_gemini_api_key(self, api_key: str, model_name: Optional[str] = None):
         """Configure Gemini API key at runtime."""
@@ -46,9 +47,10 @@ class NutriAgent:
             self.drl.set_api_key(api_key, model_name=model_name)
 
     def clear_conversation(self):
-        """Reset multi-turn conversation history and session category filters."""
+        """Reset multi-turn conversation history, category filters, and shown-store memory."""
         self.conversation_history.clear()
         self.session_excluded_categories.clear()
+        self.session_recommended_stores.clear()
 
     @staticmethod
     def verify_explanation_consistency(explanation: str, meal: Dict[str, Any]) -> bool:
@@ -80,7 +82,8 @@ class NutriAgent:
         live_telemetry: Optional[Dict[str, Any]] = None,
         wearable_provider: str = "google_fit",
         excluded_categories: Optional[List[str]] = None,
-        explicit_convenience_request: bool = False
+        explicit_convenience_request: bool = False,
+        excluded_stores: Optional[List[str]] = None
     ) -> Dict[str, Any]:
         """
         Execute full 8-stage recommendation workflow (Algorithm 1).
@@ -125,6 +128,20 @@ class NutriAgent:
             pref_filtered = [m for m in safe_candidates if m.get("store_category") not in excl_set]
             if pref_filtered or "便利商店" in excl_set:
                 safe_candidates = pref_filtered
+
+        # Step 3a2: Avoid repeating already-recommended stores in the same conversation
+        # (gracefully cycles only when all safe stores have been shown, never relaxing clinical/allergen rules)
+        stores_cycled = False
+        if excluded_stores and safe_candidates:
+            excl_store_set = {str(s).strip() for s in excluded_stores if s and str(s).strip()}
+            unseen_candidates = [
+                m for m in safe_candidates
+                if str(m.get("store_name", "")).strip() not in excl_store_set
+            ]
+            if unseen_candidates:
+                safe_candidates = unseen_candidates
+            else:
+                stores_cycled = True
 
         rejected_count = len(raw_candidates) - len(safe_candidates)
         rejection_details = []
@@ -198,6 +215,7 @@ class NutriAgent:
         return {
             "status": "success",
             "user_id": active_profile.get("profile_id"),
+            "stores_cycled": stores_cycled,
             "telemetry": telemetry,
             "metabolic_budget": budget,
             "active_allergens": active_profile.get("allergens", []),
@@ -448,8 +466,17 @@ class NutriAgent:
             live_telemetry=live_telemetry,
             wearable_provider=wearable_provider,
             excluded_categories=sorted(effective_excluded),
-            explicit_convenience_request=explicit_conv
+            explicit_convenience_request=explicit_conv,
+            excluded_stores=sorted(self.session_recommended_stores)
         )
+
+        # Record recommended store names so subsequent turns in the same conversation won't repeat them
+        if rec_result.get("stores_cycled"):
+            self.session_recommended_stores.clear()
+        for m in rec_result.get("recommendations", []):
+            sname = str(m.get("store_name", "")).strip()
+            if sname:
+                self.session_recommended_stores.add(sname)
 
         budget = rec_result["metabolic_budget"]
         telemetry = rec_result["telemetry"]

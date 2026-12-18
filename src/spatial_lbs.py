@@ -484,27 +484,34 @@ class SpatialLBSEngine:
                 places = self._query_overpass_stores(user_lat, user_lon, radius_m=2500, transport_mode=transport_mode)
 
         self.last_live_places = places[:15]
-        matched_brands: Dict[str, Dict[str, Any]] = {}
+        matched_brands: Dict[str, List[Dict[str, Any]]] = {}
+        max_stores_per_prefix = 4
 
         for place in places:
             prefix = self._match_google_place_prefix(place) if used_google_places else self._match_brand_prefix(place)
-            if prefix and prefix not in matched_brands:
-                matched_brands[prefix] = place
+            if not prefix:
+                continue
+            bucket = matched_brands.setdefault(prefix, [])
+            if len(bucket) < max_stores_per_prefix and all(p["name"] != place["name"] for p in bucket):
+                bucket.append(place)
 
         dynamic_candidates: List[Dict[str, Any]] = []
         if matched_brands:
             self.last_search_source = "google_places_live" if used_google_places else "osm_live_overpass"
-            for prefix, nearest_store in matched_brands.items():
+            for prefix, store_list in matched_brands.items():
                 templates = [m for m in self.catalog if m["meal_id"].startswith(prefix)]
-                for tpl in templates:
-                    m_copy = tpl.copy()
-                    m_copy["store_name"] = nearest_store["name"]
-                    m_copy["coordinates"] = {"lat": nearest_store["lat"], "lon": nearest_store["lon"]}
-                    m_copy["lbs_source"] = "google_places_live" if used_google_places else "osm_live"
-                    if nearest_store.get("google_maps_uri"):
-                        m_copy["google_maps_uri"] = nearest_store["google_maps_uri"]
-                    self._decorate_transport(m_copy, nearest_store["distance_km"], transport_mode)
-                    dynamic_candidates.append(m_copy)
+                for s_idx, store in enumerate(store_list):
+                    for tpl in templates:
+                        m_copy = tpl.copy()
+                        if s_idx > 0:
+                            m_copy["meal_id"] = f"{tpl['meal_id']}__s{s_idx}"
+                        m_copy["store_name"] = store["name"]
+                        m_copy["coordinates"] = {"lat": store["lat"], "lon": store["lon"]}
+                        m_copy["lbs_source"] = "google_places_live" if used_google_places else "osm_live"
+                        if store.get("google_maps_uri"):
+                            m_copy["google_maps_uri"] = store["google_maps_uri"]
+                        self._decorate_transport(m_copy, store["distance_km"], transport_mode)
+                        dynamic_candidates.append(m_copy)
 
         # Ensure rich non-convenience restaurant diversity if live search returned fewer than 3 real non-convenience stores
         non_conv_matched = [p for p in matched_brands if p not in ("711_", "FM_")]

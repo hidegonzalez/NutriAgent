@@ -2249,6 +2249,7 @@ def api_config():
         agent.clear_conversation()
         session.pop("excluded_categories", None)
         session.pop("last_recommended_meals", None)
+        session.pop("recommended_stores", None)
     if "api_key" in data or "model_name" in data:
         agent.set_gemini_api_key(
             api_key=data.get("api_key", agent.drl.api_key),
@@ -2282,6 +2283,7 @@ def api_chat():
         if saved_recs:
             agent.last_recommended_meals = saved_recs
         agent.session_excluded_categories = set(session.get("excluded_categories") or [])
+        agent.session_recommended_stores = set(session.get("recommended_stores") or [])
 
         provider = str(data.get("wearable_provider") or session.get("active_wearable_provider") or "google_fit").lower()
         meta = agent.iot.SUPPORTED_PROVIDERS.get(provider, {})
@@ -2307,6 +2309,7 @@ def api_chat():
 
         # Persist compact session state across Gunicorn workers
         session["excluded_categories"] = sorted(agent.session_excluded_categories)
+        session["recommended_stores"] = sorted(agent.session_recommended_stores)[-30:]
         if result.get("recommendations"):
             session["last_recommended_meals"] = [
                 {

@@ -813,10 +813,14 @@ class GeminiRecommender(BaseRecommender):
                 if m["meal_id"] in selected_ids:
                     continue
                 cat = m.get("store_category", "")
+                store = m.get("store_name", "")
+                if store in used_stores:
+                    continue
                 if cat == "便利商店" and conv_count >= max_conv:
                     continue
                 selected.append(m)
                 selected_ids.add(m["meal_id"])
+                used_stores.add(store)
                 if cat == "便利商店":
                     conv_count += 1
 
