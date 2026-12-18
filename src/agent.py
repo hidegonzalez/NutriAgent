@@ -41,6 +41,16 @@ class NutriAgent:
         self.session_excluded_categories: set = set()
         self.session_recommended_stores: set = set()
 
+    RADIUS_LADDER = [0.5, 1.2, 2.5, 5.0, 10.0]
+
+    @classmethod
+    def next_radius_km(cls, current_radius: float) -> Optional[float]:
+        """Return the next search radius step on the UI ladder, or None if already at max (10 km)."""
+        for r in cls.RADIUS_LADDER:
+            if r > float(current_radius) + 0.01:
+                return r
+        return None
+
     def set_gemini_api_key(self, api_key: str, model_name: Optional[str] = None):
         """Configure Gemini API key at runtime."""
         if hasattr(self.drl, "set_api_key"):
@@ -365,7 +375,8 @@ class NutriAgent:
         live_telemetry: Optional[Dict[str, Any]] = None,
         wearable_provider: str = "google_fit",
         excluded_categories: Optional[List[str]] = None,
-        explicit_convenience_request: bool = False
+        explicit_convenience_request: bool = False,
+        allow_repeat_stores: bool = False
     ) -> Dict[str, Any]:
         """
         Multi-turn ChatGPT-style Conversational Agent Entrypoint.
@@ -451,6 +462,9 @@ class NutriAgent:
             )
 
         # Execute 8-stage recommendation pipeline (with real-time OSM store search & multi-wearable auto-detection)
+        if allow_repeat_stores:
+            self.session_recommended_stores.clear()
+
         rec_result = self.run_recommendation(
             user_profile=user_profile,
             user_lat=effective_lat,
@@ -469,6 +483,35 @@ class NutriAgent:
             explicit_convenience_request=explicit_conv,
             excluded_stores=sorted(self.session_recommended_stores)
         )
+
+        # If all safe stores within current radius have already been shown, ask whether to expand search radius!
+        next_r = self.next_radius_km(radius_km)
+        if rec_result.get("stores_cycled") and next_r is not None:
+            reply_text = (
+                f"在目前 **{radius_km} km** 範圍內，符合你健康條件的店家都已經推薦過一輪囉！\n"
+                f"要幫你把搜尋範圍擴大到 **{next_r} km** 繼續找新店家，還是重新看一次原本範圍的推薦呢？"
+            )
+            self.conversation_history.append({"role": "user", "content": user_message})
+            self.conversation_history.append({"role": "assistant", "content": reply_text})
+            return {
+                "status": "success",
+                "action": "ask_expand_radius",
+                "current_radius_km": radius_km,
+                "suggested_radius_km": next_r,
+                "reply": reply_text,
+                "intent_info": intent_info,
+                "reasoning_trace": reasoning_trace,
+                "feedback_update": feedback_update_info,
+                "telemetry": rec_result["telemetry"],
+                "metabolic_budget": rec_result["metabolic_budget"],
+                "active_allergens": effective_allergens,
+                "spatial_context": rec_result["spatial_context"],
+                "recommendations": [],
+                "order_tips": [],
+                "drl_flavor_weights": rec_result["drl_flavor_weights"],
+                "gemini_configured": self.drl.is_gemini_configured,
+                "gemini_model": self.drl.model_name
+            }
 
         # Record recommended store names so subsequent turns in the same conversation won't repeat them
         if rec_result.get("stores_cycled"):
@@ -515,6 +558,8 @@ class NutriAgent:
 
         return {
             "status": rec_result["status"],
+            "current_radius_km": radius_km,
+            "suggested_radius_km": next_r if rec_result["status"] == "no_compliant_meal" else None,
             "reply": reply_text,
             "intent_info": intent_info,
             "reasoning_trace": reasoning_trace,

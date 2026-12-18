@@ -557,6 +557,51 @@ class TestNutriAgent(unittest.TestCase):
         finally:
             app_agent.drl.api_key = saved_key
 
+    def test_22_prompt_expand_radius_when_stores_exhausted(self):
+        """Verify exhausting all unseen stores in current radius prompts to expand search radius."""
+        fresh_agent = NutriAgent()
+        p_healthy = self.profiles["P_005_HEALTHY_SEDENTARY"]
+
+        # Exhaust all unseen stores within 0.5 km (Gongguan has ~10 safe stores within 0.5 km)
+        prompted = None
+        for _ in range(10):
+            res = fresh_agent.chat(
+                user_message="換別家看看",
+                user_profile=p_healthy,
+                user_lat=25.0135,
+                user_lon=121.5342,
+                radius_km=0.5
+            )
+            if res.get("action") == "ask_expand_radius":
+                prompted = res
+                break
+
+        self.assertIsNotNone(prompted, "Expected ask_expand_radius prompt once all stores in 0.5km are shown")
+        self.assertEqual(prompted["suggested_radius_km"], 1.2)
+        self.assertEqual(len(prompted["recommendations"]), 0)
+        self.assertIn("1.2 km", prompted["reply"])
+
+        # Expanding radius to 1.2 km finds additional unseen stores (e.g., FM_001/FM_003 at ~0.9 km)
+        expanded = fresh_agent.chat(
+            user_message="擴大搜尋範圍到 1.2 km",
+            user_profile=p_healthy,
+            user_lat=25.0135,
+            user_lon=121.5342,
+            radius_km=1.2
+        )
+        self.assertGreater(len(expanded["recommendations"]), 0)
+
+        # allow_repeat_stores=True lets user re-view the current radius explicitly
+        repeated = fresh_agent.chat(
+            user_message="重新看一次目前範圍",
+            user_profile=p_healthy,
+            user_lat=25.0135,
+            user_lon=121.5342,
+            radius_km=0.5,
+            allow_repeat_stores=True
+        )
+        self.assertGreater(len(repeated["recommendations"]), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

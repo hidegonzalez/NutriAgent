@@ -1377,7 +1377,7 @@ HTML_TEMPLATE = r"""
             if (el) el.remove();
         }
 
-        async function callChatApi(msg) {
+        async function callChatApi(msg, opts = {}) {
             appendLoadingBubble();
             const lat = parseFloat(document.getElementById("inpLat").value);
             const lon = parseFloat(document.getElementById("inpLon").value);
@@ -1396,7 +1396,8 @@ HTML_TEMPLATE = r"""
                         radius_km: parseFloat(document.getElementById("radiusKm").value) || 1.2,
                         transport_mode: document.getElementById("transportMode").value || "walking",
                         allergens: getCheckedAllergens(),
-                        excluded_categories: document.getElementById("chkExcludeConv").checked ? ["便利商店"] : []
+                        excluded_categories: document.getElementById("chkExcludeConv").checked ? ["便利商店"] : [],
+                        allow_repeat_stores: !!opts.allowRepeatStores
                     })
                 });
                 const data = await res.json();
@@ -1521,6 +1522,20 @@ HTML_TEMPLATE = r"""
                 cardsHtml = `<div class="chat-cards-grid">${cardItems}</div>`;
             }
 
+            let expandHtml = "";
+            if (data.suggested_radius_km && (!data.recommendations || data.recommendations.length === 0)) {
+                const nextR = Number(data.suggested_radius_km);
+                const repeatBtn = data.action === "ask_expand_radius"
+                    ? `<button class="card-btn" onclick="repeatCurrentRadiusSearch()">🔄 重新看原本範圍</button>`
+                    : "";
+                expandHtml = `
+                    <div class="card-btn-row" style="margin-top: 12px;">
+                        <button class="card-btn c-accept" onclick="expandRadiusAndSearch(${nextR})">🔍 擴大範圍到 ${nextR} km 搜尋</button>
+                        ${repeatBtn}
+                    </div>
+                `;
+            }
+
             const stream = document.getElementById("chatStream");
             const div = document.createElement("div");
             div.className = "msg-row agent";
@@ -1529,10 +1544,37 @@ HTML_TEMPLATE = r"""
                 <div class="msg-bubble">
                     ${formatMarkdown(data.reply)}
                     ${cardsHtml}
+                    ${expandHtml}
                 </div>
             `;
             stream.appendChild(div);
             stream.scrollTop = stream.scrollHeight;
+        }
+
+        async function expandRadiusAndSearch(nextRadius) {
+            const sel = document.getElementById("radiusKm");
+            if (sel) {
+                const valStr = String(nextRadius);
+                const exists = Array.from(sel.options).some(o => parseFloat(o.value) === Number(nextRadius));
+                if (!exists) {
+                    const opt = document.createElement("option");
+                    opt.value = valStr;
+                    opt.text = `${nextRadius} km`;
+                    sel.appendChild(opt);
+                }
+                const matchOpt = Array.from(sel.options).find(o => parseFloat(o.value) === Number(nextRadius));
+                if (matchOpt) sel.value = matchOpt.value;
+            }
+            refreshSummaryBar();
+            const msg = `擴大搜尋範圍到 ${nextRadius} km，幫我找新店家`;
+            appendUserBubble(msg);
+            await callChatApi(msg);
+        }
+
+        async function repeatCurrentRadiusSearch() {
+            const msg = "重新看一次目前範圍內的推薦";
+            appendUserBubble(msg);
+            await callChatApi(msg, { allowRepeatStores: true });
         }
 
         function selectMealAndNavigate(mealId) {
@@ -2277,6 +2319,7 @@ def api_chat():
         meal_type = data.get("meal_type", "lunch")
         custom_allergens = data.get("allergens", None)
         excluded_categories = list(data.get("excluded_categories") or [])
+        allow_repeat_stores = bool(data.get("allow_repeat_stores", False))
 
         # Restore per-user session state cleanly across Gunicorn workers
         saved_recs = session.get("last_recommended_meals")
@@ -2304,7 +2347,8 @@ def api_chat():
             fit_access_token=fit_token,
             live_telemetry=live_telemetry,
             wearable_provider=provider,
-            excluded_categories=excluded_categories
+            excluded_categories=excluded_categories,
+            allow_repeat_stores=allow_repeat_stores
         )
 
         # Persist compact session state across Gunicorn workers
