@@ -1,6 +1,6 @@
 # NutriAgent — 完整 AI 協作開發歷史對話紀錄 (Full Conversation History)
 
-> **專案名稱**：NutriAgent 智動食健（`v1.0 → v2.6` 完整演進紀錄）  
+> **專案名稱**：NutriAgent 智動食健（`v1.0 → v2.8` 完整演進紀錄）  
 > **Live Demo**：https://nutriagent-us.onrender.com  
 > **GitHub**：https://github.com/hidegonzalez/NutriAgent  
 > **YouTube 完整版 (15:37)**：https://youtu.be/sO7iu-Y2WZA  
@@ -1826,3 +1826,136 @@ openspec有更新吧? 有Push 上Github? 完整歷史對話紀錄呢
 
 ### 👤 User
 好 讚
+
+### 🤖 AI Agent (`2026-12-14 13:45:44`)
+**匯出並推送上 GitHub 完成！🎉**
+
+* **完整歷史對話紀錄**：[docs/CONVERSATION_HISTORY.md](docs/CONVERSATION_HISTORY.md)
+  * 完整收錄從 `v1.0 → v2.6` 共 **44 輪使用者對話（161 則訊息，73.8 KB）**，涵蓋需求討論、除錯過程、OpenSpec 演進與實測驗證。
+  * 已自動遮罩所有 API Key（Gemini / Google Maps / OAuth）、個人 Email 與本機路徑，並通過 [scripts/deploy_check.py](scripts/deploy_check.py) 零金鑰外洩審查（`19/19` 單元測試通過）。
+* **首頁連結與 GitHub 同步**：已補進 [README.md](README.md) 並推送至 GitHub `main`（commit `e37439d`），線上可直接瀏覽：`https://github.com/hidegonzalez/NutriAgent/blob/main/docs/CONVERSATION_HISTORY.md`！
+
+---
+
+## Turn 45｜`2026-12-14 13:47:17`
+
+### 👤 User
+這樣還有什麼沒上船的
+
+### 🤖 AI Agent (`2026-12-14 13:47:31`)
+**全部該上傳的都已經 100% 推上 GitHub（`origin/main` 完全同步 `0 / 0`），沒有漏掉任何檔案！** ✅
+
+剛才逐檔掃描過專案資料夾，唯一刻意留在本機（由 `.gitignore` 保護、本來就不該上傳）的只有三類：
+1. `.env`（您的私密 API 金鑰 — 絕對不能上傳）
+2. 本機 `.mp4` 影片檔（已上傳至 YouTube：`https://youtu.be/sO7iu-Y2WZA`）
+3. `__pycache__/`（Python 執行暫存）
+
+---
+
+### 繳交前最後 2 個「個人資料」小提醒（只需 30 秒手動補填）
+1. **[NutriAgent_Proposal.docx](NutriAgent_Proposal.docx)**：封面補上「組別／成員」與「指導老師」。
+2. **[paper/NutriAgent_IEEE_Conference_Draft.docx](paper/NutriAgent_IEEE_Conference_Draft.docx)**（或 [.tex](paper/NutriAgent_IEEE_Conference_Draft.tex)）：標題下方把 `Author Name(s) Placeholder` 改成您的正式姓名、學校系所與 Email。
+
+其他所有項目（GitHub、Render Live Demo、YouTube 15:37 完整版＋SRT 字幕、10 分鐘簡報 PPTX、IEEE 論文草稿、OpenSpec v2.6、19/19 單元測試、`experiments.py` 消融實驗、44 輪去識別化完整歷史對話紀錄）皆已全部到位！🎉
+
+---
+
+## Turn 46｜`2026-12-14 13:49:04`
+
+### 👤 User
+幫我更新啦
+
+### 🤖 AI Agent (`2026-12-14 13:57:18`)
+已幫您全部補齊 **「第 10 組｜陳建均 (Jian-Jun Chen)、李偉聖 (Wei-Sheng Li)」** 並推送至 GitHub `main`（commit `e434c68`）🎉
+
+已同步更新的檔案：
+1. **[NutriAgent_Proposal.docx](NutriAgent_Proposal.docx)** & **[PROPOSAL.md](PROPOSAL.md)**（封面組別／成員已填入）
+2. **[paper/NutriAgent_IEEE_Conference_Draft.docx](paper/NutriAgent_IEEE_Conference_Draft.docx)** & **[.tex](paper/NutriAgent_IEEE_Conference_Draft.tex)**（作者改為 `Jian-Jun Chen and Wei-Sheng Li`、`Group 10`）
+3. **[NutriAgent_v2.6_10min_Presentation.pptx](NutriAgent_v2.6_10min_Presentation.pptx)**（首頁加上 `第 10 組：陳建均、李偉聖`）
+
+全套期末繳交檔案現在 100% 齊全、零缺漏，可以直接安心繳交了！🙌
+
+---
+
+## Turn 47｜`2026-12-14 13:58:24`
+
+### 👤 User
+組長放前面啦
+
+### 🤖 AI Agent (`2026-12-14 14:02:46`)
+收到，已全部把組長放第一位（**李偉聖 (Wei-Sheng Li，組長)、陳建均 (Jian-Jun Chen)**）並重新產生檔案推上 GitHub `main`（commit `c3e3229`）✅
+
+* [NutriAgent_Proposal.docx](NutriAgent_Proposal.docx) & [PROPOSAL.md](PROPOSAL.md)
+* [paper/NutriAgent_IEEE_Conference_Draft.docx](paper/NutriAgent_IEEE_Conference_Draft.docx) & [.tex](paper/NutriAgent_IEEE_Conference_Draft.tex)
+* [NutriAgent_v2.6_10min_Presentation.pptx](NutriAgent_v2.6_10min_Presentation.pptx)
+
+---
+
+## Turn 48｜`2026-12-18 14:05:42`
+
+### 👤 User
+同步一下github上的更新
+
+### 🤖 AI Agent (`2026-12-18 14:06:39`)
+已從 GitHub `origin/main` 同步完成（Fast-forward：`c3e3229 → 7c8ea24`，共更新 27 個檔案），並已在本機驗證 **`20/20` 單元測試全數通過** ✅
+
+### 本次拉下來的最新更新（來自 PR #1 & PR #2）
+1. **v2.7 簡報導覽模式（Presentation Tour Mode）**：
+   * [app.py](app.py)：新增 v2.7 簡報導覽模式與驗證範例提問。
+   * [openspec/changes/v2.7-presentation-tour-mode/](openspec/changes/v2.7-presentation-tour-mode/proposal.md)、[openspec/config.yaml](openspec/config.yaml)、[AGENTS.md](AGENTS.md) 與 [tests/test_agent.py](tests/test_agent.py)（升級至 20 項測試）。
+2. **新增期末專題報告簡報**：
+   * [NutriAgent期末專題報告.pptx](NutriAgent期末專題報告.pptx)
+3. **新增專案解析報告與 A4 資訊圖表（`report/`）**：
+   * [report/output/NutriAgent_專案解析報告.docx](report/output/NutriAgent_專案解析報告.docx)
+   * [report/output/NutriAgent_資訊圖表.pdf](report/output/NutriAgent_資訊圖表.pdf) / [.png](report/output/NutriAgent_資訊圖表.png) / [.html](report/output/NutriAgent_資訊圖表.html)
+   * 系統架構與流程圖：[architecture.png](report/output/figures/architecture.png)、[flowchart.png](report/output/figures/flowchart.png) 與自動化建置腳本（`report/build_all.py` 等）。
+
+需要我幫您查看或調整這次拉下來的任何檔案嗎？
+
+---
+
+## Turn 49｜`2026-12-18 14:09:02`
+
+### 👤 User
+同步好了嗎?好了更新一下BUG，在同一個對話夏推薦店家不要重複
+
+### 🤖 AI Agent (`2026-12-18 14:13:10`)
+GitHub 先前已同步完成，這次的 **「同一對話內不重複推薦店家（v2.8）」** 也已修好、通過測試並推送至 GitHub `main`（commit `6260322`，Render 線上版 `https://nutriagent-us.onrender.com` 約 1 分鐘自動更新）✅
+
+### 這次修正的 3 個根因
+1. **每類餐點保留多間真實店家**（[src/spatial_lbs.py](src/spatial_lbs.py)）：原本 Google Places 每個類別只取距離最近的 1 間店、把第 2–5 間真實餐廳都丟掉了；現在每個類別保留最多 **4 間不同真實店家**，按「換一家」時才有滿滿的新餐廳可推。
+2. **同一對話記憶已推薦店家並自動過濾**（[src/agent.py](src/agent.py)、[src/recommender.py](src/recommender.py)）：
+   * 新增 `session_recommended_stores`，同一對話後續輪次（如點「⏭️ 換一家」或再問一次）會在臨床／過敏硬閘門之後自動排除已推過的店家，並確保單輪 Top-3 內也不重複同店。
+   * 若周邊安全店家全部都已經看過一輪，才會自動循環重新推薦（絕不會放寬臨床／過敏規則，也不會無故回報沒有餐點）；點「＋ 新對話」即清空紀錄。
+3. **跨 Gunicorn 多行程持久化**（[app.py](app.py)）：將 `recommended_stores` 同步存進 Flask Cookie Session，確保 Render 線上多行程環境也不會重複推同一家店。
+
+### 驗證與 OpenSpec 同步
+* 新增回歸測試 `test_21_no_duplicate_stores_within_same_conversation`（[tests/test_agent.py](tests/test_agent.py)），**`21/21` 單元測試全數通過**，[scripts/deploy_check.py](scripts/deploy_check.py) 全數過關。
+* 已同步更新 OpenSpec 至 **`v2.8.0`**（[openspec/config.yaml](openspec/config.yaml)、[openspec/changes/v2.8-no-repeat-stores-in-session/](openspec/changes/v2.8-no-repeat-stores-in-session/proposal.md)、[AGENTS.md](AGENTS.md)）。
+
+---
+
+## Turn 50｜`2026-12-18 14:14:48`
+
+### 👤 User
+如果範圍內沒有了，就跳是否擴大範圍搜尋
+
+### 🤖 AI Agent (`2026-12-18 14:17:56`)
+已完成並推送至 GitHub `main`（commit `54abe71`，Render 線上版約 1 分鐘自動更新）✅
+
+### 新增的「擴大搜尋範圍」互動機制
+* **後端自動偵測**（[src/agent.py](src/agent.py)）：
+  * 當目前半徑內（依序 `0.5 → 1.2 → 2.5 → 5.0 → 10.0 km`）符合臨床與過敏條件的新店家都已經推薦過一輪、沒有新店家時，系統不再默默重複舊店家，而是回傳 `action = "ask_expand_radius"` 與下一級建議半徑 `suggested_radius_km`。
+  * 若當前半徑查無合規餐點（`no_compliant_meal`）且尚未到 `10 km`，也會同步提供擴大搜尋按鈕（且絕不放寬臨床／過敏規則）。
+* **前端一鍵擴大／重看按鈕**（[app.py](app.py)）：
+  * 對話中會直接跳出兩個按鈕：
+    * **「🔍 擴大範圍到 X km 搜尋」**：自動把搜尋距離切換到下一級、更新頂部狀態列並立即搜尋更遠的新店家。
+    * **「🔄 重新看原本範圍」**：若使用者還是想留在原距離內，點了就會清空已看紀錄重新顯示原範圍推薦。
+* **自動化驗證**：新增 `test_22_prompt_expand_radius_when_stores_exhausted`（[tests/test_agent.py](tests/test_agent.py)），**`22/22` 單元測試全數通過**，並已更新 [openspec/changes/v2.8-no-repeat-stores-in-session/tasks.md](openspec/changes/v2.8-no-repeat-stores-in-session/tasks.md)。
+
+---
+
+## Turn 51｜`2026-12-18 14:18:25`
+
+### 👤 User
+對話紀錄也有更新嗎?
